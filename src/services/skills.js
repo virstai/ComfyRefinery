@@ -130,6 +130,15 @@ At the default CFG of 1.0 (Krea 2 Turbo), negative prompts have no effect — th
 Describe lighting, material texture, and lens/optics explicitly: "shot on a 35mm lens, overcast diffuse light, visible fabric weave" conveys more than generic quality boosters.
 When using one of the official Krea 2 style LoRAs, append its trigger phrase to the prompt (e.g. "purple retro anime style" for krea2_retroanime, "monochrome ink wash style" for krea2_darkbrush) — the LoRA is tuned to respond to that exact phrase.
 Keep composition and subject description concrete and spatial rather than abstract — this model favors literal descriptions of what's in frame over mood words alone.`,
+
+  mossimage: `Write prompts as a flowing natural-language caption of the finished picture, 200–320 words (320–500 for posters, cards, multi-subject or text-heavy scenes) — MOSS-Image uses a Qwen3.5-9B encoder trained on long, dense captions, and short prompts or tag soup underuse it.
+
+Open with the medium and the subject ("Studio photograph of ...", "Anime-style digital illustration of ...", "Mixed-media poster of ..."); never start with a verb and never write quality boosters like "masterpiece, 8k, best quality" or weighting syntax like (tag:1.4).
+Cover, in two to four paragraphs ordered by space or the viewer's eye: subject (build, hair, each garment and its material, accessories), action and pose (orientation, limbs, hands, gaze, expression — one consistent frame), space (foreground / midground / background, occlusion, frame edges), setting, framing (shot size, camera height, angle, where the subject sits), light (direction, hardness, color temperature, practical sources, how it falls on skin, fabric, glass, wet ground), and tone (palette, contrast, grain, medium). Every sentence must add new visible information.
+Text rendering is a core strength — bilingual English and Chinese. Put every string that should appear in the image verbatim inside double quotes, and for each one state the carrier (sign, poster, packaging, screen), position and relative size, typeface style and color, and legibility. Keep the user's wording exactly; use "\\n" or real line breaks for intended line breaks. Never write placeholders like "some text".
+Describe the image, never an editing instruction: no "replace", "remove", "keep", "unchanged", "same as the reference". When reference images are attached (adapter mode, edit LoRA), describe only the change the user asked for and the parts that must stay, in the trained phrasing: "Change only the X to Y. Keep the character, face, hair, pose, background and composition unchanged."
+Do not mention sizes, aspect ratios or pixels in the caption. English prompts work best; Chinese is supported.
+Default negative prompt: "nsfw, worst quality, bad anatomy, watermark, jpeg artifact" — keep negatives short. CFG 2.5 (SFT) to 3–6 (Base) with skip-layer guidance on layer 22.`,
 };
 
 // ── Migration ──────────────────────────────────────────────────────────────────

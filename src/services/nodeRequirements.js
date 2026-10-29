@@ -54,12 +54,12 @@ const PACKS = [
   {
     id: 'res4lyf', label: 'RES4LYF', url: 'https://github.com/ClownsharkBatwing/RES4LYF',
     samplers: ['er_sde'],
-    features: [{ archs: ['anima'], feature: 'er_sde sampler (Anima default) — if not in your ComfyUI build' }],
+    features: [{ archs: ['anima', 'mossimage'], feature: 'er_sde sampler (Anima / MOSS-Image default) — if not in your ComfyUI build' }],
   },
 ];
 
 // Minimum ComfyUI core version an arch's native nodes shipped in (when known).
-const CORE_MIN_VERSION = { minimaxh3: '0.30.0' };
+const CORE_MIN_VERSION = { minimaxh3: '0.30.0', mossimage: '0.42.0' };
 
 // Dummy config that makes every builder produce its base graph.
 const DUMMY_MODEL = {

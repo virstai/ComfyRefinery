@@ -173,3 +173,41 @@ test('structural chainStrategy: custom endPercent is forwarded to end_percent', 
   const cnNode = Object.values(wf).find(n => n.class_type === 'ControlNetApplyAdvanced');
   assert.equal(cnNode.inputs.end_percent, 0.5, 'custom endPercent forwarded');
 });
+
+test('adapter refMode on mossimage routes references to the edit encoder (edit LoRA from the model config)', () => {
+  const modelConfig = {
+    architecture: 'mossimage', unetName: 'moss.safetensors', clipName: 'qwen.safetensors', vaeName: 'vae.safetensors',
+    editLoraName: 'moss_image_edit_lora_rank_64_bf16.safetensors',
+  };
+  const wf = generate.buildComfyWorkflow(
+    { referenceStrategy: { diffusion: { mode: 'adapter' } } },
+    { params: { ...modelConfig, positivePrompt: 'Change only the coat to black.' } },
+    { modelConfig, references: [{ filename: 'ref.png', subfolder: '' }] },
+  );
+  assert.equal(types(wf).filter(t => t === 'TextEncodeMOSSImageEdit').length, 2, 'positive and negative edit encoders');
+  assert.ok(types(wf).includes('LoraLoaderModelOnly'), 'edit LoRA chained');
+  assert.ok(!types(wf).includes('CLIPTextEncode'));
+});
+
+test('adapter chain mode on mossimage prepends the chained image; txt2img chain mode ignores references', () => {
+  const modelConfig = {
+    architecture: 'mossimage', unetName: 'moss.safetensors', clipName: 'qwen.safetensors', vaeName: 'vae.safetensors',
+    editLoraName: 'edit.safetensors',
+  };
+  const wf = generate.buildComfyWorkflow(
+    { chainStrategy: { mode: 'adapter' }, referenceStrategy: { diffusion: { mode: 'txt2img' } } },
+    { params: { ...modelConfig, positivePrompt: 'p' } },
+    { modelConfig, references: [], chainedInputRef: { filename: 'prev.png', subfolder: '' } },
+  );
+  assert.equal(Object.values(wf).find(n => n.class_type === 'LoadImage').inputs.image, 'prev.png');
+  assert.equal(types(wf).filter(t => t === 'TextEncodeMOSSImageEdit').length, 2);
+});
+
+test('adapter refMode on mossimage without the edit LoRA fails the step with a config error', () => {
+  const modelConfig = { architecture: 'mossimage', unetName: 'moss.safetensors', clipName: 'qwen.safetensors', vaeName: 'vae.safetensors' };
+  assert.throws(() => generate.buildComfyWorkflow(
+    { referenceStrategy: { diffusion: { mode: 'adapter' } } },
+    { params: { ...modelConfig, positivePrompt: 'p' } },
+    { modelConfig, references: [{ filename: 'ref.png', subfolder: '' }] },
+  ), /Edit LoRA/);
+});

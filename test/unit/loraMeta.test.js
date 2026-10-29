@@ -24,6 +24,8 @@ test('detects sd3 / flux / flux2 / anima / chroma / krea2', () => {
   assert.equal(detectArchitecture({ ss_base_model_version: 'chroma' }),   'chroma');
   assert.equal(detectArchitecture({ ss_base_model_version: 'krea2_turbo' }), 'krea2');
   assert.equal(detectArchitecture({ ss_base_model_version: 'krea-2' }),      'krea2');
+  assert.equal(detectArchitecture({ ss_base_model_version: 'moss_image_sft' }), 'mossimage');
+  assert.equal(detectArchitecture({ 'modelspec.architecture': 'MOSS-Image/lora' }), 'mossimage');
 });
 
 test('falls back to modelspec.architecture', () => {

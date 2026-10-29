@@ -258,7 +258,7 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
       adapterParams = { ipAdapterImages: refs };
     } else if (arch === 'flux') {
       adapterParams = { reduxImages: refs };
-    } else if (arch === 'flux2') {
+    } else if (arch === 'flux2' || arch === 'mossimage') {
       adapterParams = { referenceImages: refs };
     }
     // Unknown arch: falls through to txt2img
@@ -278,7 +278,7 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
         adapterParams = { ipAdapterImages: [ctx.chainedInputRef, ...(adapterParams.ipAdapterImages ?? [])] };
       } else if (arch === 'flux') {
         adapterParams = { reduxImages: [ctx.chainedInputRef, ...(adapterParams.reduxImages ?? [])] };
-      } else if (arch === 'flux2') {
+      } else if (arch === 'flux2' || arch === 'mossimage') {
         adapterParams = { referenceImages: [ctx.chainedInputRef, ...(adapterParams.referenceImages ?? [])] };
       }
     } else if (csMode === 'tile' && archMeta[arch]?.capabilities?.tileControlNet) {

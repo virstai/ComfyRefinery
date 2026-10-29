@@ -17,6 +17,7 @@ const profiles = {
   minimaxh3:    require('./minimaxh3'),
   zimage:       require('./zimage'),
   krea2:        require('./krea2'),
+  mossimage:    require('./mossimage'),
 };
 
 const ARCH_META = {
@@ -176,6 +177,19 @@ const ARCH_META = {
     capabilities: { lora: true, adapter: false, controlNet: false },
     fields:       { unetName: true, clipName: true, vaeName: true, cfgScale: true, negativePrompt: true },
     notes:        'No custom nodes required, but needs a recent ComfyUI build with Krea 2 support. Diffusion model goes in models/diffusion_models/, Qwen3-VL-4B text encoder in models/text_encoders/, Qwen-Image VAE in models/vae/. Defaults target Krea 2 Turbo (8 steps, CFG 1.0); for Krea 2 Raw set steps ~52 and CFG 3.0–3.5. LoRAs use LoraLoaderModelOnly (DiT only, text encoder untouched).',
+  },
+  mossimage: {
+    label:        'MOSS-Image',
+    loadingMode:  'split',
+    dimMultiple:  16,
+    capabilities: { lora: true, adapter: true, controlNet: false },
+    fields:       { unetName: true, clipName: true, vaeName: true, cfgScale: true, negativePrompt: true, editLoraName: 'lora', slg: true },
+    fieldLabels:  { editLoraName: 'Edit LoRA (reference images)' },
+    fieldHints:   {
+      clipName:     'Qwen3.5-9B from Comfy-Org/MOSS-Image (qwen3.5_9b_w4a8_gptq.safetensors, or the larger int8_convrot build) — the stock Qwen3.5 with its vision tower, loaded with type moss_image.',
+      editLoraName: 'moss_image_edit_lora_rank_64_bf16.safetensors (Comfy-Org/MOSS-Image, loras/). Needed only for the adapter image-input mode: references are encoded with TextEncodeMOSSImageEdit and the model redraws the frame with the described change.',
+    },
+    notes:        'No custom nodes required — native ComfyUI nodes (core ≥ 0.42; the edit encoder from 0.43). Diffusion model (moss_image_sft_* or moss_image_base_*) goes in models/diffusion_models/, the Qwen3.5-9B text encoder in models/text_encoders/, flux2-vae_small.safetensors in models/vae/. Defaults follow the ComfyUI SFT template (25 steps, CFG 2.5, er_sde/simple, skip-layer guidance on layer 22); the Base checkpoint prefers 50 steps, CFG 3, euler. Sizes on a /16 grid, 1–2 MP recommended. LoRAs are DiT-only (LoraLoaderModelOnly).',
   },
 };
 

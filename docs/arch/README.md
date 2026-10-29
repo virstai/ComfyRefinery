@@ -15,6 +15,7 @@ Per-architecture guides for setting up model files in ComfyUI to use with ComfyR
 | Anima | `anima` | [anima.md](anima.md) |
 | Z-Image | `zimage` | [zimage.md](zimage.md) |
 | Krea 2 | `krea2` | [krea2.md](krea2.md) |
+| MOSS-Image | `mossimage` | [mossimage.md](mossimage.md) |
 
 ## Video architectures
 

@@ -143,6 +143,22 @@
     </label>
     <p v-if="hasField('distilledLoraName') && fieldHint('distilledLoraName')" class="hint">{{ fieldHint('distilledLoraName') }}</p>
 
+    <!-- Edit LoRA for reference-image conditioning (MOSS-Image) -->
+    <label v-if="hasField('editLoraName')">{{ fieldLabel('editLoraName') || 'Edit LoRA' }} <span class="hint">(optional)</span>
+      <select v-model="form.editLoraName">
+        <option value="">— none —</option>
+        <option v-for="l in assets.comfyui?.loras ?? []" :key="l" :value="l">{{ l }}</option>
+      </select>
+    </label>
+    <p v-if="hasField('editLoraName') && fieldHint('editLoraName')" class="hint">{{ fieldHint('editLoraName') }}</p>
+
+    <!-- Skip-layer guidance (MOSS-Image) -->
+    <div v-if="hasField('slg')">
+      <label class="checkbox-label">
+        <input type="checkbox" v-model="form.slg"> Skip-layer guidance <span class="hint">(negative branch skips layer 22 for the first half of sampling — the official setting; off looks more realistic but can collapse detail or over-saturate anime styles)</span>
+      </label>
+    </div>
+
     <!-- Reference-mode turbo LoRA (MiniMax H3 Ref2VA) -->
     <label v-if="hasField('refDistilledLoraName')">{{ fieldLabel('refDistilledLoraName') || 'Reference turbo LoRA' }} <span class="hint">(optional)</span>
       <select v-model="form.refDistilledLoraName">
@@ -589,7 +605,7 @@ const form = reactive({
   vae: '', useRefiner: false, refinerCheckpoint: '',
   adapterModel: '', clipVisionModel: '', adapterWeight: '', controlNetModel: '', tileControlNetModel: '', structuralControlNetModel: '', structuralControlNetPreprocessor: 'depth',
   modelQuantization: '', vaePrecision: '',
-  distilledLoraName: '', enableAudio: false,
+  distilledLoraName: '', enableAudio: false, editLoraName: '', slg: true,
   refUnetName: '', audioVaeName: '', refDistilledLoraName: '',
   devices: blankDevices(),
 });
@@ -624,7 +640,7 @@ const deviceOptions = computed(() => [
 ]);
 
 watch(() => props.model, m => {
-  if (!m) { Object.keys(form).forEach(k => { form[k] = k === 'splitLoad' || k === 'useRefiner' ? false : k === 'devices' ? blankDevices() : ''; }); return; }
+  if (!m) { Object.keys(form).forEach(k => { form[k] = k === 'splitLoad' || k === 'useRefiner' ? false : k === 'slg' ? true : k === 'devices' ? blankDevices() : ''; }); return; }
   form.devices           = { ...blankDevices(), ...(m.devices ?? {}) };
   form.label             = m.label             ?? '';
   form.architecture      = m.architecture      ?? '';
@@ -650,6 +666,8 @@ watch(() => props.model, m => {
   form.adapterWeight             = m.adapterWeight             ?? '';
   form.distilledLoraName         = m.distilledLoraName         ?? '';
   form.enableAudio               = !!m.enableAudio;
+  form.editLoraName              = m.editLoraName              ?? '';
+  form.slg                       = m.slg !== false;
   form.refUnetName               = m.refUnetName               ?? '';
   form.audioVaeName              = m.audioVaeName              ?? '';
   form.refDistilledLoraName      = m.refDistilledLoraName      ?? '';
@@ -715,6 +733,8 @@ async function save() {
     clipName:          ((isSplit.value || hasFieldAlways('clipName')) && form.clipName) ? form.clipName : null,
     distilledLoraName: hasField('distilledLoraName') ? (form.distilledLoraName || null) : null,
     enableAudio:       hasField('enableAudio') ? form.enableAudio : null,
+    editLoraName:      hasField('editLoraName') ? (form.editLoraName || null) : null,
+    slg:               hasField('slg') ? form.slg : null,
     refUnetName:          (isSplit.value && hasField('refUnetName'))  ? (form.refUnetName  || null) : null,
     audioVaeName:         (isSplit.value && hasField('audioVaeName')) ? (form.audioVaeName || null) : null,
     refDistilledLoraName: hasField('refDistilledLoraName') ? (form.refDistilledLoraName || null) : null,
