@@ -239,7 +239,9 @@ async function handleGenerationRequest(req, res) {
     }
   }
 
-  const host  = req.headers.host;
+  // Self-calls go over loopback: the client's Host (e.g. host.docker.internal from a container) may not
+  // resolve on this machine.
+  const host  = `127.0.0.1:${req.socket.localPort}`;
   const total = Math.max(1, Number(batch_size)) * Math.max(1, Number(n_iter));
 
   const clientAC = new AbortController();
