@@ -9,8 +9,8 @@ Stable Diffusion XL — native 1024×1024 checkpoint format with an optional two
 | Checkpoint | e.g. `sd_xl_base_1.0.safetensors` | `models/checkpoints/` |
 | VAE *(optional)* | `sdxl-vae-fp16-fix.safetensors` | `models/vae/` |
 | Refiner checkpoint *(optional)* | `sd_xl_refiner_1.0.safetensors` | `models/checkpoints/` |
-| IPAdapter model *(optional, adapter mode only)* | e.g. `ip-adapter_sdxl.safetensors` | `models/ipadapter/` |
-| CLIP Vision *(optional, required with IPAdapter)* | `clip_vision_ViT-H.safetensors` | `models/clip_vision/` |
+| IPAdapter model *(optional, adapter mode only)* | e.g. `ip-adapter-plus_sdxl_vit-h.safetensors` | `models/ipadapter/` |
+| CLIP Vision *(optional, required with IPAdapter)* | `CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors` | `models/clip_vision/` |
 | Pose ControlNet model *(optional, pose ControlNet only)* | e.g. `OpenPoseXL2.safetensors` | `models/controlnet/` |
 | Tile ControlNet model *(optional, tile chain/reference mode only)* | e.g. `controlnet-tile-sdxl-1.0.safetensors` | `models/controlnet/` |
 | Structural ControlNet model *(optional, structural chain mode only)* | e.g. `illustriousXLv0.1_depth_midas_fp16.safetensors` | `models/controlnet/` |
@@ -22,16 +22,16 @@ The fp16-fix VAE is strongly recommended over the base SDXL VAE — it prevents 
 - **SDXL base + refiner** — [Hugging Face stabilityai/stable-diffusion-xl-base-1.0](https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0)
 - **Community SDXL checkpoints** — [Civitai](https://civitai.com) (filter by SDXL)
 - **VAE (fp16-fix)** — [Hugging Face madebyollin/sdxl-vae-fp16-fix](https://huggingface.co/madebyollin/sdxl-vae-fp16-fix)
-- **IPAdapter models + CLIP Vision** — [Hugging Face h94/IP-Adapter](https://huggingface.co/h94/IP-Adapter) (`models/sdxl/` folder)
+- **IPAdapter models + CLIP Vision** — [Hugging Face h94/IP-Adapter](https://huggingface.co/h94/IP-Adapter) (`sdxl_models/` folder; the encoder is `models/image_encoder/model.safetensors`, saved under the name above). Files trained for the ViT-G encoder need `vit-g` in their name
 - **Pose ControlNet model** — [Hugging Face thibaud/controlnet-openpose-sdxl-1.0](https://huggingface.co/thibaud/controlnet-openpose-sdxl-1.0) (`OpenPoseXL2.safetensors`). Alternative: [Hugging Face xinsir/controlnet-openpose-sdxl-1.0](https://huggingface.co/xinsir/controlnet-openpose-sdxl-1.0).
-- **Tile ControlNet model** — [Hugging Face xinsir/controlnet-tile-sdxl-1.0](https://huggingface.co/xinsir/controlnet-tile-sdxl-1.0) (the file in that repo is `diffusion_pytorch_model.safetensors` — rename it when downloading). Alternative: [Hugging Face TTPlanet/TTP_Controlnet_Tile_Weights_SDXL](https://huggingface.co/TTPlanet/TTP_Controlnet_Tile_Weights_SDXL) if you want a version tuned for high-detail upscale workflows.
+- **Tile ControlNet model** — [Hugging Face xinsir/controlnet-tile-sdxl-1.0](https://huggingface.co/xinsir/controlnet-tile-sdxl-1.0) (the file in that repo is `diffusion_pytorch_model.safetensors` — rename it when downloading). Alternative: [Hugging Face TTPlanet/TTPLanet_SDXL_Controlnet_Tile_Realistic](https://huggingface.co/TTPlanet/TTPLanet_SDXL_Controlnet_Tile_Realistic) if you want a version tuned for high-detail upscale workflows.
 - **Structural ControlNet models** — use Illustrious-native CNs trained on the same latent distribution as the checkpoint (see [Structural ControlNet setup](#structural-controlnet-setup) below). Using a generic SDXL CN against an Illustrious checkpoint causes colour drift.
 
 ## Required custom nodes
 
 - **IPAdapter** *(only if using adapter reference mode)* — [cubiq/ComfyUI_IPAdapter_plus](https://github.com/cubiq/ComfyUI_IPAdapter_plus)
 
-Neither pose nor tile ControlNet requires custom nodes — `ControlNetLoader` and `ControlNetApply` are built into ComfyUI. The DWPose skeleton extractor used for the pose pre-pass does require `comfyui_controlnet_aux` (see below).
+Neither pose nor tile ControlNet requires custom nodes — `ControlNetLoader` and `ControlNetApplyAdvanced` are built into ComfyUI. The DWPose skeleton extractor used for the pose pre-pass does require `comfyui_controlnet_aux` (see below).
 
 ## Pose ControlNet setup
 
@@ -44,14 +44,14 @@ ComfyRefinery generates a pose draft from a detection-friendly prompt, extracts 
 
 ## Tile ControlNet setup
 
-Tile ControlNet lets the model re-render a source image at full quality while following its structure — ideal for cross-model chaining without the quality loss of img2img denoising. When a refiner is configured, tile ControlNet applies to the base pass only; the refiner continues normally from the base latent.
+Tile ControlNet lets the model re-render a source image at full quality while following its structure — ideal for cross-model chaining without the quality loss of img2img denoising. When a refiner is configured, tile ControlNet applies to the base pass only; the refiner continues from the base latent.
 
 1. Download `controlnet-tile-sdxl-1.0.safetensors` from [xinsir/controlnet-tile-sdxl-1.0](https://huggingface.co/xinsir/controlnet-tile-sdxl-1.0) and place it in `models/controlnet/`
 2. In the model editor, select it from the **Tile ControlNet model** dropdown
 3. To use it for chain input: in a workflow step (step 2+), set **Chain input → Mode** to `Tile ControlNet`
 4. To use it for reference guidance: in a workflow step, enable **Tile ControlNet** and upload a reference image — the model will follow the reference's structure
 
-Strength defaults to 0.7. Lower values give the model more creative freedom; higher values enforce the source structure more strictly.
+Strength defaults to 0.5. Lower values give the model more creative freedom; higher values enforce the source structure more strictly.
 
 ## Structural ControlNet setup
 
@@ -82,4 +82,4 @@ Start with `depth` at strength 0.9 and end percent 0.65 (the default). The end p
 
 ## Notes
 
-Refiner switch at 0.8 is a common starting point. Skip the refiner for faster generation. Typical CFG: 7–9. Negative prompts work well.
+The refiner takes over partway through one shared noise schedule (`KSamplerAdvanced`), at 0.8 by default: with 30 steps, the base runs 24 and the refiner 6. Its prompt is encoded with `CLIPTextEncodeSDXLRefiner` (aesthetic score 6 / 2.5). It only suits the original SDXL base; skip it with community checkpoints. Typical CFG: 7–9. Negative prompts work well.

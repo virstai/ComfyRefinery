@@ -1,43 +1,57 @@
-# HunyuanVideo
+# HunyuanVideo (1.0 / 1.5)
 
-Tencent's open-source video generation model using a DiT (Diffusion Transformer) architecture. Supports text-to-video (T2V) and image-to-video (I2V). Has native ComfyUI support — no custom nodes required on recent ComfyUI builds.
+Tencent's open video model, text-to-video and image-to-video. Native ComfyUI nodes only. **Use 1.5 for new
+setups**: at 8.3B parameters it is lighter than 1.0, looks better, and supports a negative prompt.
 
-## Files needed in ComfyUI
+The version is picked from the UNet file name. Keep `hunyuanvideo1.5` in it, or the 1.0 graph is built.
 
-### Text-to-Video (T2V)
+## HunyuanVideo 1.5
 
 | Field | File | ComfyUI folder |
 |---|---|---|
-| UNet | `hunyuan_video_t2v_720p_bf16.safetensors` | `models/diffusion_models/` |
-| Text encoder (CLIP) | `clip_l.safetensors` | `models/text_encoders/` |
-| Text encoder (LLaVA) | `llava_llama3_fp8_scaled.safetensors` | `models/text_encoders/` |
+| UNet — T2V | `hunyuanvideo1.5_720p_t2v_fp16.safetensors` (16.7 GB) or `hunyuanvideo1.5_480p_t2v_cfg_distilled_fp8_scaled.safetensors` (8.3 GB) | `models/diffusion_models/` |
+| UNet — I2V | `hunyuanvideo1.5_720p_i2v_fp16.safetensors` or `hunyuanvideo1.5_720p_i2v_cfg_distilled_fp8_scaled.safetensors` | `models/diffusion_models/` |
+| Text encoder | `qwen_2.5_vl_7b_fp8_scaled.safetensors` (9.4 GB) | `models/text_encoders/` |
+| Second text encoder | `byt5_small_glyphxl_fp16.safetensors` (0.4 GB) | `models/text_encoders/` |
+| VAE | `hunyuanvideo15_vae_fp16.safetensors` | `models/vae/` |
+| CLIP Vision *(I2V only)* | `sigclip_vision_patch14_384.safetensors` | `models/clip_vision/` |
+
+All files: [Comfy-Org/HunyuanVideo_1.5_repackaged](https://huggingface.co/Comfy-Org/HunyuanVideo_1.5_repackaged/tree/main/split_files).
+
+| File name contains | Default size | Steps | CFG (Guidance) |
+|---|---|---|---|
+| `720p` | 1280×720 | 20 | 6 |
+| `480p` | 848×480 | 20 | 6 |
+| `cfg_distilled` | as above | 20 | 1 (half the time per step; no negative prompt) |
+| `step_distilled` (480p I2V) | 848×480 | 8 | 1 |
+
+Clips default to 121 frames at 24 fps. Tencent samples with 50 steps; 20 is ComfyUI's template value and a
+good balance. The flow shift follows Tencent's table: 5 at 480p; at 720p, 9 for text-to-video and 7 for
+image-to-video.
+
+The `sr` (super-resolution) files and latent upsamplers in the same repo are not wired up.
+
+## HunyuanVideo 1.0
+
+| Field | File | ComfyUI folder |
+|---|---|---|
+| UNet — T2V | `hunyuan_video_t2v_720p_bf16.safetensors` | `models/diffusion_models/` |
+| UNet — I2V | `hunyuan_video_v2_replace_image_to_video_720p_bf16.safetensors` | `models/diffusion_models/` |
+| Text encoder | `llava_llama3_fp8_scaled.safetensors` | `models/text_encoders/` |
+| Second text encoder | `clip_l.safetensors` | `models/text_encoders/` |
 | VAE | `hunyuan_video_vae_bf16.safetensors` | `models/vae/` |
-
-### Image-to-Video (I2V)
-
-| Field | File | ComfyUI folder |
-|---|---|---|
-| UNet | `hunyuan_video_image_to_video_720p_bf16.safetensors` | `models/diffusion_models/` |
-| Text encoder (CLIP) | `clip_l.safetensors` | `models/text_encoders/` |
-| Text encoder (LLaVA) | `llava_llama3_fp8_scaled.safetensors` | `models/text_encoders/` |
 | CLIP Vision *(I2V only)* | `llava_llama3_vision.safetensors` | `models/clip_vision/` |
-| VAE | `hunyuan_video_vae_bf16.safetensors` | `models/vae/` |
 
-> The main model goes in `models/diffusion_models/` — not `models/checkpoints/`. Two text encoders are required (CLIP-L + LLaVA-LLaMA3); the native ComfyUI `DualCLIPLoader` node set to `hunyuan_video` mode loads both.
+All files: [Comfy-Org/HunyuanVideo_repackaged](https://huggingface.co/Comfy-Org/HunyuanVideo_repackaged/tree/main/split_files).
 
-## Where to download
-
-- **ComfyUI repackaged (recommended)** — [Hugging Face Comfy-Org/HunyuanVideo_repackaged](https://huggingface.co/Comfy-Org/HunyuanVideo_repackaged/tree/main/split_files)
-- **Official Tencent release** — [Hugging Face tencent/HunyuanVideo](https://huggingface.co/tencent/HunyuanVideo)
-
-## Required custom nodes
-
-None — native ComfyUI nodes only (`DualCLIPLoader`, `EmptyHunyuanLatentVideo` / `HunyuanImageToVideo`).
+Defaults: 848×480, 73 frames, 20 steps, guidance 6, shift 7. 1.0 is guidance-distilled, so there is no
+negative prompt.
 
 ## Notes
 
-Set **CLIP-L** to `clip_l.safetensors` and the text encoder to the LLaVA file. **CLIP Vision** is only used for image-to-video; without it the start image still drives the video, but the text encoder doesn't see it.
-
-Requires ~16 GB VRAM (24 GB recommended). Output is 720p. T2V and I2V use different UNet checkpoint files — check the repackaged repo for the current filenames.
-
-**I2V dimensions follow the input image.** When a video step chains from a previous step (or uses an uploaded reference as its first frame) and does not pin both `width` and `height`, ComfyRefinery derives the video size from the input image's aspect ratio: fitted to this arch's default pixel budget, rounded to its 16-pixel grid, with neither edge exceeding the default long edge. Pin one dimension to keep it and let the other follow the image; pin both to disable the follow entirely.
+- **CLIP Vision** is optional for image-to-video. Without it the start image still drives the clip, but the
+  model gets less information about its content.
+- **Frame counts** are 4n+1; ComfyUI rounds down to the next valid one.
+- **Dimensions follow the input image** for image-to-video, unless the step sets both `width` and `height`:
+  the image's aspect ratio is fitted to the default pixel budget on a 16 px grid, with neither edge longer
+  than the default long edge. Set one dimension to keep it and let the other follow.

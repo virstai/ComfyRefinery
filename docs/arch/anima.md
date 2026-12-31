@@ -1,27 +1,39 @@
 # Anima
 
-A flow-matching diffusion model using Qwen-3 as its text encoder and a custom Qwen-Image VAE. Requires the `er_sde` sampler, available in recent ComfyUI builds or via the RES4LYF custom node pack.
+A 2B anime and illustration model by CircleStone Labs, with a Qwen 3 0.6B text encoder and the Qwen-Image VAE.
+It follows both booru tags and plain sentences. Native ComfyUI nodes only for generation.
 
 ## Files needed in ComfyUI
 
 | Field | File | ComfyUI folder |
 |---|---|---|
-| UNet | e.g. `anima.safetensors` | `models/diffusion_models/` |
-| CLIP-L (text encoder) | e.g. `qwen_3_06b_base.safetensors` | `models/clip/` or `models/text_encoders/` |
-| VAE | Qwen-Image VAE — see release page | `models/vae/` |
-| Adapter model *(optional, adapter mode only)* | e.g. `ip_adapter.safetensors` | `models/ipadapter/` |
-| ControlNet-LLLite weights *(optional)* | e.g. `anima-lllite-pose-1.safetensors` | `models/model_patches/` |
+| UNet | `anima-base-v1.0.safetensors`, `anima-aesthetic-v1.1.safetensors` or `anima-turbo-v1.2.safetensors` (4.2 GB each), or a community fine-tune | `models/diffusion_models/` |
+| Text encoder | `qwen_3_06b_base.safetensors` | `models/text_encoders/` |
+| VAE | `qwen_image_vae.safetensors` | `models/vae/` |
+| Adapter model *(optional, adapter mode only)* | e.g. `ip_adapter-Character_Reference-10.safetensors` | `models/ipadapter/` |
+| ControlNet-LLLite weights *(optional)* | e.g. `anima-lllite-depth-1.safetensors` | `models/model_patches/` |
 
 ## Where to download
 
-- **Anima UNet + VAE** — [circlestone-labs/Anima on Hugging Face](https://huggingface.co/circlestone-labs/Anima) or [Civitai](https://civitai.com/models/2458426/anima-official)
-- **Qwen-3 encoder** — see the Anima release notes for the specific quantised filename
-- **ControlNet-LLLite weights** — [Comfy-Org/Anima-LLLite](https://huggingface.co/Comfy-Org/Anima-LLLite) (pose, depth, lineart, scribble, any-test-like)
-- **Anima IP-Adapter weights** — [LuciferTC/Anima-IP-Adapter](https://huggingface.co/LuciferTC/Anima-IP-Adapter)
+- **Model, text encoder, VAE** — [circlestone-labs/Anima](https://huggingface.co/circlestone-labs/Anima/tree/main/split_files)
+- **ControlNet-LLLite weights** — [Comfy-Org/Anima-LLLite](https://huggingface.co/Comfy-Org/Anima-LLLite/tree/main/model_patches) (pose, depth, lineart, scribble, any-test-like)
+- **IP-Adapter weights** — [LuciferTC/Anima-IP-Adapter](https://huggingface.co/LuciferTC/Anima-IP-Adapter)
+
+## Recommended settings
+
+| Parameter | Base / Aesthetic | Turbo |
+|---|---|---|
+| Steps | 30–50 (default 35) | 8–12 (default 10) |
+| CFG scale | 4–5 (default 5) | 1 |
+| Sampler / scheduler | `er_sde` / `simple` | `er_sde` / `simple` |
+| Negative prompt | works well | no effect |
+
+A file with `turbo` in its name gets the Turbo defaults. `er_sde` is part of ComfyUI; the RES4LYF pack is not
+needed. **Aesthetic** is Base tuned for a more polished default look, **Base** is the better one for LoRAs and
+for varied styles.
 
 ## Required custom nodes
 
-- **RES4LYF** *(for the `er_sde` sampler, if not in your ComfyUI build)* — [ClownsharkBatwing/RES4LYF](https://github.com/ClownsharkBatwing/RES4LYF)
 - **comfyui_controlnet_aux** *(only for pose and structural ControlNet — provides the preprocessors)* — [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux)
 - **ComfyUI-Anima_IP-Adapter** *(only for adapter reference mode)* — [LuciferTC9527/ComfyUI-Anima_IP-Adapter](https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter)
 
@@ -44,6 +56,9 @@ with 2.9B models.
 
 A draft is rendered with the step's own model from a detection-friendly prompt, DWPose extracts a skeleton
 from it, and the main generation follows that skeleton. The DWPose detector models download on first use.
+The v1 pose weights are weak: they nudge the stance rather than fix it. When the layout matters, use depth or
+lineart weights in Structural mode, which hold it closely.
+
 If no person can be detected in the draft, the step fails rather than generating without pose control.
 Strength defaults to 1.0; lower values let the text prompt override the pose.
 
@@ -75,6 +90,3 @@ ComfyRefinery doesn't provide.
 The SigLIP2 vision encoder downloads on first use. Only the first image is used (the previous step's output
 when there is one). Weight defaults to 1.0; lower it (0.5–0.8) if the reference overrides the prompt.
 
-## Notes
-
-CFG scale applies. `er_sde` at 30–35 steps is a common starting point. Check the model release page for current recommended settings.

@@ -10,7 +10,7 @@ Two checkpoints cover three modes:
 |---|---|---|
 | Text-to-video | FL2VA | Video step with no image input |
 | Image-to-video | FL2VA | Previous step's output (or a single uploaded reference) becomes the first frame |
-| Reference-to-video | Ref2VA | Uploaded reference images are passed as `<Picture 1>…<Picture N>` — requires the **Ref2VA UNet file** to be set on the model; routing is automatic when references are present |
+| Reference-to-video | Ref2VA | Uploaded reference images are passed as `<Picture 1>…<Picture N>` — requires the **Ref2VA UNet file** and the **Audio VAE file** to be set on the model; routing is automatic when references are present |
 
 ## Files needed in ComfyUI
 
@@ -19,9 +19,9 @@ Two checkpoints cover three modes:
 | UNet file | `minimax_h3_fl2va_pruned_int8_convrot.safetensors` (19.5 GB) | `models/diffusion_models/` |
 | Ref2VA UNet file *(optional)* | `minimax_h3_ref2va_pruned_int8_convrot.safetensors` | `models/diffusion_models/` |
 | Text encoder file | `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` (14.6 GB) on NVIDIA; `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` (25.3 GB) on AMD/ROCm — see [ROCm](#rocm-use-the-int8-text-encoder-not-nvfp4) | `models/text_encoders/` |
-| VAE file | `minimax_h3_video_vae_fp16.safetensors` (4.9 GB) | `models/vae/` |
-| Audio VAE file *(optional)* | `minimax_h3_audio_vae_fp32.safetensors` (0.6 GB) | `models/vae/` |
-| Turbo LoRA (FL2VA) *(optional)* | `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors` | `models/loras/` |
+| VAE file | `minimax_h3_video_vae_fp16.safetensors` (5.2 GB), or `minimax_h3_video_vae_int8_convrot.safetensors` (2.8 GB) | `models/vae/` |
+| Audio VAE file *(optional for T2V/I2V; required for R2V)* | `minimax_h3_audio_vae_fp32.safetensors` (0.6 GB) | `models/vae/` |
+| Turbo LoRA (FL2VA) *(optional)* | `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors`, or the 4-step `minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors` | `models/loras/` |
 | Turbo LoRA (Ref2VA) *(optional)* | `minimax_h3_ref2v_turbo_4step_v0.1_comfyui_bf16.safetensors` | `models/loras/` |
 
 Larger/heavier variants exist in the same repo (`_int8_convrot` 31.7 GB, `_bf16`
@@ -53,7 +53,7 @@ wget -P loras/           "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/ma
 | What | Detail |
 |---|---|
 | How | H3's sampled latent carries video **and** audio; ComfyRefinery decodes both (`VAEDecode` + `VAEDecodeAudio`) and muxes them into one MP4 via `CreateVideo` |
-| Enable | Set the **Audio VAE file** on the model — leave it blank to skip audio decoding |
+| Enable | Set the **Audio VAE file** on the model — leave it blank to skip audio decoding on T2V/I2V. Reference-to-video cannot skip it: `audio_vae` is a required input of `MiniMaxH3ReferenceToVideo`, so R2V refuses to run without the file |
 | Output | 32 kHz stereo embedded in the video file; no extra SSE events or routes |
 | Prompting | Describe the soundtrack in the prompt (the default skill adds an `Audio:` line) — music, ambience, effects, and spoken dialogue are all generated |
 | Silent fallback | When audio is enabled the graph also saves an `iterator_video_noaudio_*` copy straight from the frame decoder, written before the audio path runs. If the muxed save then fails, the take is kept without sound and a warning is recorded on it instead of losing the render. This exists because of a real incident: on ComfyUI 0.31 with a ROCm nightly (gfx1201), 243-frame takes sampled fine for 25 minutes and then died in `SaveVideo` with `[aac] Input contains (near) NaN/+-Inf`, and a 512×512 repro crashed the GPU outright with an illegal memory access. **Updating ComfyUI to ≥ 0.34 fixed it** — the same 243-frame jobs (512×512, hybrid and official checkpoints) then produced clean video and 10 s of clean audio. The trained duration range is ~124–362 frames; frame count itself is not the problem. Note that 1024×1024 × 243 frames is ~73k tokens: on a 32 GB card the UNet (19.5 GB) plus ~12 GB of peak activations no longer fits, so ComfyUI streams part of the UNet, and the step is mostly compute-bound anyway (~25 s/step at 73 frames, ~200 s/step at 243). |
@@ -67,7 +67,36 @@ prompt by upload order as `<Picture 1>`, `<Picture 2>`, … with an explicit rol
 (identity / style / object) — the prompt refiner does this automatically. Model limits:
 up to 9 reference images — extra uploads are dropped with a warning on the take
 (`maxReferences: 9` in `ARCH_META`). If the Ref2VA UNet is not configured, the first
-reference falls back to plain I2V first-frame conditioning instead.
+reference falls back to plain I2V first-frame conditioning instead. The Audio VAE must
+be set: the reference node requires `audio_vae` (ComfyUI 0.34) and the step fails early
+with a clear message when it is blank.
+
+`MiniMaxH3ReferenceToVideo` accepts more than images (ComfyUI 0.34 schema). The builder
+wires all three groups; video steps currently pass images only:
+
+| Node input group | Max | Source | Prompt tag |
+|---|---|---|---|
+| `ref_images.ref_image_{i}` | 9 | `LoadImage` | `<Picture i>` |
+| `ref_videos.ref_video_{k}` (frames, 2–15 s at 24 fps) + `ref_video_audios.ref_video_audio_{k}` (its soundtrack) | 3 | `LoadVideo → GetVideoComponents` ([0] frames, [1] audio) | `<Video k>` |
+| `ref_audios.ref_audio_{j}` (standalone audio, e.g. a voice sample) | 3 | `LoadAudio` | `<Audio j>` |
+
+Reference clips and audio files are uploaded to ComfyUI's `input/` through the same
+`/upload/image` route the ComfyUI frontend uses for media. The FL2VA node also takes an
+optional `last_frame` (builder param `lastFrameRef`, same scaling chain as `first_frame`),
+which video steps do not set yet.
+
+## ROCm: 1344×768 decodes with a corrupt tail — use 1024×576
+
+Observed 2026-09-03 on an R9700 (ROCm 7.13, ComfyUI 0.34, `--use-ck-attention`, video VAE on a
+second GPU): every 1344×768 × 124-frame take came out clean for ~4 s and then dissolved into a
+16 px block grid with black cells from frame ~97 onward — exactly where the VAE's sixth temporal
+chunk (of seven) starts. Not memory pressure (it reproduced with the LLM unloaded and 26 GB
+free on the VAE's card), not the frame count (73 and 243 frames decode fine, and the 17k+5
+chunk plan for 124 frames has no padded remainder). The same seed and prompt at **1024×576**
+decoded cleanly and followed the prompt better, which also matches the adherence-vs-resolution
+reports on the model's HF discussions. Until the 1344-wide path is understood (candidates: the
+ck attention kernel inside the ViT decoder, ComfyUI's tiled decode — see Comfy-Org/ComfyUI
+issue 15416), use 1024×576 on ROCm.
 
 ## ROCm: use the int8 text encoder, not nvfp4
 
@@ -109,13 +138,27 @@ ComfyUI ≥ 0.30.0.
   frames ≈ 3 s at the fixed 24 fps.
 - **Resolution**: native 1344×768 (0.9 MP budget, dimensions on a /32 grid). The open
   weights are capped at 768p on the short edge; input images are auto-scaled.
-- **Turbo LoRAs**: distilled for **8** steps (FL2VA) / **4** steps (Ref2VA) — ~2× faster
+- **LoRAs**: H3 LoRAs patch the DiT only, so they load through `LoraLoaderModelOnly`,
+  chained after the turbo LoRA. Video steps take an always-on LoRA list. Register
+  and tag files as `minimaxh3` on the LoRAs page so the pickers offer them.
+- **Turbo LoRAs**: distilled for **8** or **4** steps (FL2VA, depending on the file) / **4** steps (Ref2VA) — ~2× faster
   with a small quality cost. When a turbo LoRA is active and the video step doesn't pin
-  a step count, ComfyRefinery uses the LoRA's trained count automatically (running a
+  a step count, ComfyRefinery uses the LoRA's trained count, read from its file name (running a
   turbo LoRA at the full 20 steps over-walks the schedule and produces grainy output).
   For maximum quality, clear the turbo LoRA field and generate at 20 steps.
 - **License**: released under the MiniMax H3 Community License; the open weights carry
   region restrictions (US, EU, UK, and South Korea are excluded territories) — check
   the license terms for your jurisdiction before downloading.
-- Prompting: H3 follows timestamped beats (`[0s-2s] …`), hard cuts, quoted on-screen
-  text, and quoted dialogue reliably — see the default skill for the structure.
+- **Prompting** (default skill, `src/services/skills.js`): the official brief format from
+  the model repo's `docs/VIDEO_PROMPT_WRITING_GUIDE_base_en.md` — an alignment line when
+  frames are given ("Picture 1 (from Shot 1) aligns with the 0.00-second mark…"; ComfyUI's
+  tokenizer presents the first/last frame as `<Picture 1>`/`<Picture 2>` with no chat
+  template), then `integrated_multimodal_description:` / `overall_soundscape:` /
+  `non_diegetic_music:` sections, `[Shot 2] At 00:03.500, the camera cuts to…` for cuts,
+  `(S1) says: <d>[English] …</d>` for dialogue, and the camera vocabulary (Static Shot,
+  Push In, Pan Left, … with amplitude/speed). **A fixed camera must be written as
+  "The camera holds a static shot"** with no other camera language — the model adds motion
+  whenever a move is implied ("handheld", "reveal", "dynamic"). Adherence is better at
+  lower resolutions (community reports on the HF discussions).
+- **Not wired up:** the latent upscaler (`minimax_h3_latent_upscaler_3d_v1`), the Fun ControlNet union patches
+  and the `embeddings/` effects in the same repo work in ComfyUI but have no field here.

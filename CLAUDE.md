@@ -38,7 +38,10 @@ API on :3000, Vite dev on :5173. **Always stop the dev server on port 3000 after
   //   → use Illustrious-native CNs: illustriousXLv0.1_depth_midas_fp16.safetensors,
   //     illustriousXLv0.1_Softedge_fp16.safetensors (MIC-Lab, Apache 2.0, HuggingFace)
   //   → must match checkpoint prediction type: Illustrious v0.1 = eps, v3+ = v-pred
-  // anima: controlNetModel (pose) / structuralControlNetModel — LLLite weights from models/model_patches/
+  // anima, zimage: controlNetModel (pose) / structuralControlNetModel — model patches from models/model_patches/ (LLLite / Fun Union)
+  // krea2, mossimage with adapter: editLoraName (reference LoRA)
+  // wanvideo: unetName2 (low-noise expert), distilledLoraName + distilledLoraName2 (turbo pair)
+  // ltxvideo: distilledLoraName, upscaleModel (latent upscaler), samplingMode
   // flux with adapter: adapterModel (redux model), clipVisionModel
   // flux2: no adapter fields (native ReferenceLatent, no external model needed)
   // optional per-component placement (needs ComfyUI-MultiGPU in ComfyUI): 'cpu' | 'cuda:N'; absent = auto
@@ -123,22 +126,24 @@ Generate step LoRA / ControlNet fields:
   | Capability | sd15 | sdxl | flux | flux2 | anima | zimage | krea2 | mossimage | wanvideo |
   |---|---|---|---|---|---|---|---|---|---|
   | `lora` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-  | `adapter` | ✓ | ✓ | ✓ | ✓ | ✓ (first ref) | — | — | ✓ (edit LoRA) | — |
-  | `controlNet` (pose, LLLite) | — | — | — | — | ✓ | — | — | — | — |
+  | `adapter` | ✓ | ✓ | ✓ | ✓ | ✓ (first ref) | — | ✓ (style LoRA) | ✓ (edit LoRA) | — |
+  | `controlNet` (pose) | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |
   | `tileControlNet` | ✓ | ✓ | — | — | — | — | — | — | — |
-  | `structuralControlNet` | ✓ | ✓ | — | — | ✓ | — | — | — | — |
+  | `structuralControlNet` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |
+
+  Of the video archs, ltxvideo and minimaxh3 support `lora` (always-on only); the others support none of these.
 
 `chainStrategy` — how to consume the previous step's output (only active on non-first steps):
 - `{ mode: "txt2img" }` — drop the chained image; generate from noise only
 - `{ mode: "init-image", denoise }` — chained image as VAEEncode init at `denoise` (default 0.5)
 - `{ mode: "adapter" }` — chained image via IPAdapter/Redux/ReferenceLatent (same routing as refs)
 - `{ mode: "tile", tileStrength, denoise }` — tile ControlNet on chained image; **also sets initImage** so the sampler starts from real content not random noise (without init, tile CN vs empty latent produces black images). Requires `tileControlNetModel` on the model config. Supported: sd15, sdxl.
-- `{ mode: "structural", preprocessor, strength }` — **cross-model composition transfer**: runs an inline preprocessor (depth map, soft edges, etc.) on the chained image, then applies the result as ControlNet guidance while the step generates as pure txt2img (no init image). This lets the second model (e.g. Illustrious SDXL) express its own full aesthetic while respecting only the composition from the first (e.g. Flux 2 Klein). `preprocessor`: `"depth"` (MiDaS), `"softedge"` (HED), `"lineart_realistic"`, `"lineart_anime"`, `"canny"`, `"scribble"`, `"pose"` (DWPose), `"none"` (image already is a control map). Requires `structuralControlNetModel` on the model config. Supported: sd15, sdxl, anima (LLLite). The same control from an uploaded reference is `controlNet.structural: { enabled, strength, endPercent }` on the step. Falls through to txt2img if the model is not set.
+- `{ mode: "structural", preprocessor, strength }` — **cross-model composition transfer**: runs an inline preprocessor (depth map, soft edges, etc.) on the chained image, then applies the result as ControlNet guidance while the step generates as pure txt2img (no init image). This lets the second model (e.g. Illustrious SDXL) express its own full aesthetic while respecting only the composition from the first (e.g. Flux 2 Klein). `preprocessor`: `"depth"` (MiDaS), `"softedge"` (HED), `"lineart_realistic"`, `"lineart_anime"`, `"canny"`, `"scribble"`, `"pose"` (DWPose), `"none"` (image already is a control map). Requires `structuralControlNetModel` on the model config. Supported: sd15, sdxl, anima (LLLite), zimage (Fun Union). The same control from an uploaded reference is `controlNet.structural: { enabled, strength, endPercent }` on the step. Falls through to txt2img if the model is not set.
 
 `referenceStrategy.diffusion` — `{ mode, denoise? }` — how to use user-uploaded refs:
 - `mode: "txt2img"` — ignore refs for diffusion (still used for vision notes)
 - `mode: "init-image"` — refs[0] as init image at `denoise`
-- `mode: "adapter"` — IPAdapter (sd15/sdxl), Redux (flux), or native ReferenceLatent (flux2)
+- `mode: "adapter"` — IPAdapter (sd15/sdxl), Redux (flux), native ReferenceLatent (flux2), or a reference LoRA (krea2, mossimage)
 
 The WorkflowEditor exposes both as a single **Image inputs** mode dropdown — the same modes apply to chain and refs since they're consumed identically.
 
@@ -241,7 +246,7 @@ Back-compat: existing configs with `ollamaUrl` are migrated automatically.
 `src/steps/index.js` — `get(type)` → step module.
 `src/steps/generate.js` — generate step: LLM prompt build, vision notes, adapter/img2img routing, review.
 `src/steps/upscale.js` — upscale step: model upscaler (ESRGAN) or hires fix (re-diffusion).
-`src/steps/video.js` — video step: T2V / I2V / R2V routing, uploads init image, delegates to wanvideo (or other video arch). **I2V aspect-ratio follow**: on archs with `ARCH_META[arch].followInputAspect: true` (all video archs except cogvideox, whose weights are fixed 720×480), when the step doesn't pin both width and height the video dimensions are derived from the input image's aspect ratio — fitted to the arch's default pixel budget, rounded to `ARCH_META[arch].dimMultiple` (16 wan/hunyuan, 32 ltx/minimaxh3), and with neither edge exceeding the default long edge (`fitToBudget`'s `maxDim`) via `src/lib/imageSize.js` (dependency-free PNG/JPEG/WebP dimension reader + `fitToBudget`). A single explicitly set dimension is kept and the other follows the image ratio (capped the same way). R2V (reference-to-video) activates when the arch declares `referenceToVideo: true` in ARCH_META **and** the model config has `refUnetName` set **and** the session has uploaded references with no chained input image — all references are passed as `referenceRefs` (capped at `ARCH_META[arch].maxReferences`, extras dropped with a `warning` event recorded on the take) and the prompt refiner cites them as `<Picture N>` with explicit roles. Only minimaxh3 supports it today. Video steps get `skillId` like generate steps; since they never record outcomes, `skills.getSummary(id, architecture)` falls back to the arch's default skill when no skill file exists.
+`src/steps/video.js` — video step: T2V / I2V / R2V routing, uploads init image, delegates to wanvideo (or other video arch). **I2V aspect-ratio follow**: on archs with `ARCH_META[arch].followInputAspect: true` (all video archs except cogvideox, whose weights are trained at 1360×768), when the step doesn't pin both width and height the video dimensions are derived from the input image's aspect ratio — fitted to the arch's default pixel budget, rounded to `ARCH_META[arch].dimMultiple` (16 wan/hunyuan, 32 minimaxh3, 64 ltx), and with neither edge exceeding the default long edge (`fitToBudget`'s `maxDim`) via `src/lib/imageSize.js` (dependency-free PNG/JPEG/WebP dimension reader + `fitToBudget`). A single explicitly set dimension is kept and the other follows the image ratio (capped the same way). R2V (reference-to-video) activates when the arch declares `referenceToVideo: true` in ARCH_META **and** the model config has `refUnetName` set **and** the session has uploaded references with no chained input image — all references are passed as `referenceRefs` (capped at `ARCH_META[arch].maxReferences`, extras dropped with a `warning` event recorded on the take) and the prompt refiner cites them as `<Picture N>` with explicit roles. Only minimaxh3 supports it today. Video steps get `skillId` like generate steps; since they never record outcomes, `skills.getSummary(id, architecture)` falls back to the arch's default skill when no skill file exists.
 
 Step interface:
 ```js
@@ -272,6 +277,7 @@ When `refs.length > 0 && mode === 'adapter'`:
 | `sd15` / `sdxl` / `anima` | IPAdapter | `ipAdapterImages: refs` (+ `adapterModel`, `clipVisionModel` from modelConfig) |
 | `flux` | Redux (StyleModelApply) | `reduxImages: refs` (+ `adapterModel` from modelConfig) |
 | `flux2` | Native ReferenceLatent | `referenceImages: refs` (no adapter model needed) |
+| `krea2` | Style reference LoRA + TextEncodeQwenImageEditPlus | `referenceImages: refs` (first 3; + `editLoraName` from modelConfig; builder throws without it) |
 | `mossimage` | Edit LoRA + TextEncodeMOSSImageEdit | `referenceImages: refs` (+ `editLoraName` from modelConfig; builder throws without it) |
 | Others | Falls through to txt2img | — |
 
@@ -290,23 +296,24 @@ When `refs.length > 0 && mode === 'adapter'`:
 ```
 `model` type: `UpscaleModelLoader → ImageUpscaleWithModel → (ImageScaleBy if factor < native) → SaveImage`.
 Model upscales are deterministic, so they run once with **no LLM review** (auto-ACCEPT; `skipReview`). Hires upscales re-diffuse with a fresh seed and keep their review loop.
-`hires` type: calls arch workflow builder with `initImage`, injects `LatentUpscaleBy` between VAEEncode and KSampler.
+`hires` type: calls arch workflow builder with `initImage`, injects `LatentUpscaleBy` between VAEEncode and the sampler (`KSampler` or `SamplerCustomAdvanced`).
 
 ### Flux 2 architecture (`flux2.js`)
 Always split-load: `UNETLoader` + `CLIPLoader(type:"flux2")` + `VAELoader`.
 - `clipName` field for text encoder (Mistral 3 for Dev, Qwen 3 for Klein)
-- Sampler: `KSampler`; empty latent: `EmptyFlux2LatentImage`; negative: `ConditioningZeroOut`
+- Sampler: `SamplerCustomAdvanced` + `Flux2Scheduler` (a step `scheduler` swaps in `BasicScheduler`); empty latent: `EmptyFlux2LatentImage`
+- CFG 1 (Dev, distilled Klein): `BasicGuider`, no negative. CFG > 1 (Klein Base): `CFGGuider` with the encoded negative prompt and the same references
 - `archMeta.loadingMode: 'split'` (forced, no checkpoint toggle)
 - Reference chain: `LoadImage → ImageScaleToTotalPixels(1MP, 64step) → VAEEncode → ReferenceLatent`
 - `ReferenceLatent` inputs: `{ conditioning, latent }` — no `vae` or `image` inputs
 
 ### ComfyUI asset discovery
 `comfyui.fetchInputList(nodeType, inputName)` — handles both old and new `object_info` formats.
-`comfyui.getAssets()` → `{ checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets, modelPatches, devices, multiGpu, errors }`.
+`comfyui.getAssets()` → `{ checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets, modelPatches, latentUpscaleModels, devices, multiGpu, errors }`.
 `comfyui.getNodeInfo()` → `{ index: { nodeClass: python_module }, requiredInputs: { nodeClass: [names] } }` from the full `/object_info` (core = `nodes` / `comfy_extras.*`, custom packs = `custom_nodes.<pack>`); `getSystemStats()` → raw `/system_stats`.
 
 ### System page
-`GET /api/system/info` (`src/routes/system.js`) feeds the **System** view: ComfyUI version / torch / RAM / launch args / package versions, GPUs (+ MultiGPU availability), LLM reachability, and `src/services/nodeRequirements.js`'s report — `PACKS` (custom node packs an optional feature or wrapper-based arch needs, checked by node presence or sampler name) and per-arch availability, which is derived by building each arch's base graph with a dummy config and checking every emitted node class **and its required inputs** against ComfyUI (`badInputs`, so a node that changed signature under the same name shows up; packs opt in with `probe`). `installedPacks` lists every `custom_nodes.*` module ComfyUI loaded (pack versions are not exposed by ComfyUI's API). The page also tags model files with architectures: `cfg.fileArchTags = { "<kind>:<filename>": [arch, …] }` via `PUT /api/system/file-tags { key, archs }` (`config.setFileArchTags`); ModelEditor then lists only the tagged files of a kind for that architecture (plus the current value, with a "show all" escape) once any file of that kind is tagged.
+`GET /api/system/info` (`src/routes/system.js`) feeds the **System** view: ComfyUI version / torch / RAM / launch args / package versions, GPUs (+ MultiGPU availability), LLM reachability, and `src/services/nodeRequirements.js`'s report — `PACKS` (custom node packs an optional feature needs, checked by node presence; no arch needs one for plain generation) and per-arch availability, which is derived by building each arch's base graph with a dummy config and checking every emitted node class **and its required inputs** against ComfyUI (`badInputs`, so a node that changed signature under the same name shows up; packs opt in with `probe`). `installedPacks` lists every `custom_nodes.*` module ComfyUI loaded (pack versions are not exposed by ComfyUI's API). The page also tags model files with architectures: `cfg.fileArchTags = { "<kind>:<filename>": [arch, …] }` via `PUT /api/system/file-tags { key, archs }` (`config.setFileArchTags`); ModelEditor then lists only the tagged files of a kind for that architecture (plus the current value, with a "show all" escape) once any file of that kind is tagged.
 
 ### Kill / stop mechanism
 `runPipeline` creates an `AbortController` and puts `signal` on `ctx`. The kill function in `activeKills`:
@@ -398,7 +405,7 @@ Notes have `auto: bool` and `enabled: bool`:
 | `flux2.md` | Flux 2 (Dev / Klein) |
 | `anima.md` | Anima |
 | `sd3.md` | SD 3 / SD 3.5 |
-| `chroma.md` | ChromaHD |
+| `chroma.md` | Chroma1-HD |
 | `zimage.md` | Z-Image |
 | `krea2.md` | Krea 2 |
 | `mossimage.md` | MOSS-Image |
@@ -406,7 +413,7 @@ Notes have `auto: bool` and `enabled: bool`:
 | `minimaxh3.md` | MiniMax H3 (Hailuo 3) |
 | `hunyuanvideo.md` | HunyuanVideo |
 | `ltxvideo.md` | LTX-Video |
-| `cogvideox.md` | CogVideoX |
+| `cogvideox.md` | CogVideoX 1.5 |
 
 ---
 
@@ -439,18 +446,21 @@ src/
     upscale.js        — upscale step: model (ESRGAN) + hires (re-diffusion) types
     video.js          — video step: T2V / I2V / R2V, uploads init image, routes to video arch builder
   workflows/
-    index.js          — buildWorkflow(modelConfig, params) + getDefaults(arch) + archMeta (incl. per-arch capabilities)
-    lib/loraChain.js    — shared LoraLoader chain helper used by all image arch builders; applyModelOnlyLoraChain (LoraLoaderModelOnly) for DiT-only-trained LoRAs (krea2, mossimage)
+    index.js          — buildWorkflow(modelConfig, params) + getDefaults(arch, modelConfig?) + archMeta (incl. per-arch capabilities) + archVariants. A builder may export `variants: [{ match, defaults }]`: `match` is a case-insensitive regex on the UNet/checkpoint file name, first hit overrides `defaults` (turbo step counts, 5B sizes, …). Sent to the UI with the architectures, so keep it plain data
+    lib/loraChain.js    — shared LoraLoader chain helper used by all image arch builders; applyModelOnlyLoraChain (LoraLoaderModelOnly) for DiT-only-trained LoRAs (krea2, mossimage, ltxvideo, minimaxh3)
     lib/preprocessors.js — buildPreprocessorNode(type, imageRef, resolution) → ComfyUI node; maps depth/softedge/lineart_realistic/lineart_anime/canny to comfyui_controlnet_aux node classes
     lib/devicePlacement.js — applyDevicePlacement(workflow, modelConfig): swaps loaders for ComfyUI-MultiGPU twins per model.devices; normalizeDevices, usesMultiGpuNodes
     sd15.js           — SD1.5; supports initImage, ipAdapterImages, tileControlNet, structuralControlNet
     sdxl.js           — SDXL + refiner; supports initImage, ipAdapterImages, tileControlNet, structuralControlNet
     flux.js           — Flux 1 (SamplerCustomAdvanced); supports initImage, reduxImages
-    flux2.js          — Flux 2 (KSampler, split-load only); supports referenceImages
-    zimage.js         — Z-Image (KSampler + ModelSamplingAuraFlow, split-load only); supports initImage, LoRA
-    krea2.js          — Krea 2 (plain KSampler, no ModelSampling node, split-load only); LoraLoaderModelOnly LoRAs, CFG-gated negative (ConditioningZeroOut at cfg<=1), supports initImage
+    flux2.js          — Flux 2 (SamplerCustomAdvanced + Flux2Scheduler, split-load only); supports initImage, referenceImages, CFG + negative for Klein Base
+    zimage.js         — Z-Image (KSampler + ModelSamplingAuraFlow, split-load only); supports initImage, LoRA, controlNet + structuralControlNet (QwenImageDiffsynthControlnet model patch)
+    krea2.js          — Krea 2 (plain KSampler, no ModelSampling node, split-load only); LoraLoaderModelOnly LoRAs, CFG-gated negative (ConditioningZeroOut at cfg<=1), supports initImage; referenceImages → style reference LoRA + TextEncodeQwenImageEditPlus through SamplerCustomAdvanced
     mossimage.js      — MOSS-Image (KSampler on EmptyFlux2LatentImage, CLIPLoader type moss_image, split-load only, ComfyUI ≥ 0.42); SkipLayerGuidanceDiTSimple layer 22 (model `slg` toggle), LoraLoaderModelOnly LoRAs, supports initImage; referenceImages → edit LoRA (`editLoraName`) + TextEncodeMOSSImageEdit on both prompt branches
-    wanvideo.js       — WanVideo I2V/T2V; native ComfyUI nodes only; MoE cascade for 14B
+    wanvideo.js       — WanVideo I2V/T2V; native ComfyUI nodes only; MoE cascade for 14B with optional turbo LoRA pair; 5B TI2V through Wan22ImageToVideoLatent
+    hunyuanvideo.js   — HunyuanVideo 1.0 (guidance-distilled) and 1.5 (real CFG, own encoders/latent), chosen by the UNet file name
+    cogvideox.js      — CogVideoX 1.5 on native nodes (sampled with VOIDSampler; 1.0/2B weights are not supported); weights converted once with scripts/convert-cogvideox.js
+    ltxvideo.js       — LTX-Video 2.3 T2V/I2V with audio; two-stage (half size → latent ×2 → refine) when upscaleModel is set
     minimaxh3.js      — MiniMax H3 T2V/I2V/R2V; guidance-free (BasicGuider, no negative/CFG); native audio via VAEDecodeAudio when audioVaeName set (plus a silent `_noaudio` SaveVideo fallback written before the audio path — insurance against a mux failure; `comfyui.generateVideo` returns any video written before an execution error with a `warning`, and `video.pickPrimaryVideo` prefers the muxed file. The NaN-audio failures that motivated it were a ComfyUI 0.31 / ROCm kernel bug fixed by updating ComfyUI to ≥ 0.34, not a duration limit — see docs/arch/minimaxh3.md); frames snap to 17k+5; Ref2VA checkpoint + MiniMaxH3ReferenceToVideo for reference images
     sd3.js / chroma.js / anima.js
   lib/
@@ -534,7 +544,7 @@ Integration tests write to a tmpDir; set `DATA_DIR` / `SESSIONS_DIR` / `SKILLS_D
   weights go in `ComfyUI/models/model_patches/`. The kohya-ss node pack once registered the same
   `AnimaLLLiteApply` name with different inputs; it is no longer used. Weights must match the UNet's
   block count (28 for Anima Base, 40 for 2.9B): a mismatch raises no error and has almost no effect.
-- **ControlNet scope**: Pose ControlNet is anima-only for now; other architecture builders ignore the `controlNet.poseMode` step field. Tile ControlNet is available on sd15 and sdxl; structural also on anima.
+- **ControlNet scope**: Pose and structural ControlNet are available on sd15, sdxl, anima and zimage; tile on sd15 and sdxl. A pose mode on any other architecture fails the step.
 - **Tile ControlNet requires init image**: tile CN is trained to enhance existing content, not guide random noise. Without an `initImage`, the sampler's empty latent and the tile conditioning are opposed, producing black or heavily degraded output. `generate.js` sets `initImage = chainedInputRef` automatically when `chainStrategy.mode === 'tile'`, so the sampler starts from the chained content.
 - **Structural ControlNet — cross-model style transfer** (`chainStrategy.mode: 'structural'`): extracts a composition-only signal (depth map, soft edges, etc.) from the chained image via an inline preprocessor node, then applies it as ControlNet guidance while the target model runs pure txt2img (no `initImage`). This is the recommended approach for Flux 2 Klein → Illustrious SDXL style transfer: Klein contributes layout fidelity; SDXL contributes all visual aesthetic. Pixel-transfer approaches (adapter, init-image, tile) all carry Klein's appearance to SDXL and suppress its anime style. Requires `comfyui_controlnet_aux` for the preprocessor nodes.
   - **ControlNet model must match checkpoint prediction type**: Illustrious v0.1 = **eps**; v3.0+ and some NoobAI variants = **v-pred**. Mismatched models produce washed-out or noisy images regardless of strength. The MIC-Lab fp16 models (`MIC-Lab/illustriousXLv0.1_controlnet` on HuggingFace) are eps-trained: `illustriousXLv0.1_depth_midas_fp16.safetensors`, `illustriousXLv0.1_Softedge_fp16.safetensors`. Downloaded to `ComfyUI/models/controlnet/`.

@@ -36,14 +36,11 @@ what you need for the archs you actually use.
 | Pack | Repo | Required for | Archs |
 |---|---|---|---|
 | **ComfyUI_IPAdapter_plus** | [cubiq/ComfyUI_IPAdapter_plus](https://github.com/cubiq/ComfyUI_IPAdapter_plus) | Adapter reference mode (IPAdapter) | SD 1.5, SDXL |
-| **comfyui_controlnet_aux** | [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) | Pose ControlNet (DWPose skeleton extractor) and structural ControlNet preprocessors (MiDaS depth, HED, lineart, scribble, canny, pose) | SD 1.5, SDXL, Anima |
+| **comfyui_controlnet_aux** | [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) | Pose ControlNet (DWPose skeleton extractor) and structural ControlNet preprocessors (MiDaS depth, HED, lineart, scribble, canny, pose) | SD 1.5, SDXL, Anima, Z-Image |
 | **ComfyUI-Anima_IP-Adapter** | [LuciferTC9527/ComfyUI-Anima_IP-Adapter](https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter) | Adapter reference mode on Anima | Anima |
-| **RES4LYF** | [ClownsharkBatwing/RES4LYF](https://github.com/ClownsharkBatwing/RES4LYF) | `er_sde` sampler for Anima *(may already be in your ComfyUI build — check samplers list first)* | Anima |
-| **ComfyUI-CogVideoXWrapper** | [kijai/ComfyUI-CogVideoXWrapper](https://github.com/kijai/ComfyUI-CogVideoXWrapper) | CogVideoX — required, auto-downloads models on first use; also needs `diffusers>=0.30.1` | CogVideoX |
-| **ComfyUI-LTXVideo** | [Lightricks/ComfyUI-LTXVideo](https://github.com/Lightricks/ComfyUI-LTXVideo) | LTX-Video advanced features (`LTXVAddGuide` for I2V, `LTX2LoraLoaderAdvanced` for distilled LoRA) — all nodes used by ComfyRefinery are built into recent ComfyUI builds; install this pack only if nodes are missing | LTX-Video |
-| **ComfyUI-GGUF** | [city96/ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) | Quantised GGUF model variants for LTX-Video | LTX-Video |
 
-**No custom nodes required:** Flux.1, Flux 2, SD 3 / 3.5, ChromaHD, WanVideo, HunyuanVideo.
+Every architecture generates on ComfyUI's built-in nodes alone; the packs above are only for the
+optional features listed.
 
 ### Special model files
 
@@ -52,12 +49,14 @@ categories:
 
 | Model | File(s) | Folder | Used for |
 |---|---|---|---|
-| **DWPose detectors** | `yolox_l.onnx`, `dw-ll_ucoco_384.onnx` | Auto-downloaded by `comfyui_controlnet_aux` | Person detection + keypoint extraction for pose pre-pass (SD 1.5, SDXL, Anima) |
+| **DWPose detectors** | `yolox_l.onnx`, `dw-ll_ucoco_384.onnx` | Auto-downloaded by `comfyui_controlnet_aux` | Person detection + keypoint extraction for pose pre-pass (SD 1.5, SDXL, Anima, Z-Image) |
 | **Anima-LLLite weights** | e.g. `anima-lllite-pose-1.safetensors` | `models/model_patches/` | Anima pose and structural ControlNet — from [Comfy-Org/Anima-LLLite](https://huggingface.co/Comfy-Org/Anima-LLLite) |
 | **Illustrious XL structural CNs** | `illustriousXLv0.1_depth_midas_fp16.safetensors`, `illustriousXLv0.1_Softedge_fp16.safetensors` | `models/controlnet/` | Structural ControlNet on Illustrious XL checkpoints — from [MIC-Lab/illustriousXLv0.1_controlnet](https://huggingface.co/MIC-Lab/illustriousXLv0.1_controlnet); use eps-trained CNs with eps checkpoints |
 | **Flux Redux** | `flux1-redux-dev.safetensors` + `sigclip_vision_patch14_384.safetensors` | `models/style_models/`, `models/clip_vision/` | Adapter reference mode on Flux.1 |
-| **WanVideo CLIP Vision** | `sigclip_vision_patch14_384.safetensors` | `models/clip_vision/` | Image-to-video conditioning on WanVideo 14B I2V |
-| **HunyuanVideo CLIP Vision** | `llava_llama3_vision.safetensors` | `models/clip_vision/` | Image-to-video conditioning on HunyuanVideo I2V |
+| **HunyuanVideo CLIP Vision** | `sigclip_vision_patch14_384.safetensors` (1.5) or `llava_llama3_vision.safetensors` (1.0) | `models/clip_vision/` | Image-to-video conditioning on HunyuanVideo |
+| **Z-Image Fun ControlNet Union** | `Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors` (Turbo) or `Z-Image-Fun-Controlnet-Union-2.1-lite.safetensors` (Base) | `models/model_patches/` | Pose and structural ControlNet on Z-Image — see [docs/arch/zimage.md](docs/arch/zimage.md) |
+| **Krea 2 style reference LoRA** | `krea2_style_reference.safetensors` | `models/loras/` | Adapter reference mode on Krea 2 — from [Comfy-Org/Krea-2](https://huggingface.co/Comfy-Org/Krea-2/tree/main/loras) |
+| **LTX-2.3 spatial upscaler** | `ltx-2.3-spatial-upscaler-x2-1.1.safetensors` | `models/latent_upscale_models/` | Two-stage sampling on LTX-Video — see [docs/arch/ltxvideo.md](docs/arch/ltxvideo.md) |
 
 See each architecture's guide in [`docs/arch/`](docs/arch/) for exact filenames, download
 links, and step-by-step setup instructions.
@@ -157,11 +156,12 @@ prompt. LLM LoRA selection requires the **Vision guidance & LoRA selection** LLM
 to be enabled.
 
 LoRAs are supported on every image architecture (SD 1.5, SDXL, SD3, Flux, Flux 2,
-ChromaHD, Anima, Z-Image, Krea 2, MOSS-Image) — the LoRA chain is injected right after the model loader.
+Chroma, Anima, Z-Image, Krea 2, MOSS-Image) and on LTX-Video and MiniMax H3 video steps
+(always-on LoRAs only).
 
 ### Optional — Pose ControlNet
 
-Supported on **SD 1.5**, **SDXL**, and **Anima**. Select the ControlNet weights in the
+Supported on **SD 1.5**, **SDXL**, **Anima**, and **Z-Image**. Select the ControlNet weights in the
 **model's** settings, then set a workflow step's **Pose mode** to `auto` (the LLM
 decides per prompt) or `always`. A pose draft is rendered with the step's model from a
 detection-friendly pose description, DWPose extracts the skeleton, and the main generation
@@ -173,6 +173,8 @@ pose control. Strength below ~1.0 lets the prompt override the pose.
   `models/controlnet/` and `comfyui_controlnet_aux` for the DWPose extractor.
 - **Anima** uses LLLite weights from `models/model_patches/` through native ComfyUI nodes
   (`ModelPatchLoader` + `AnimaLLLiteApply`, core ≥ 0.29) — see the in-app Anima setup guide.
+- **Z-Image** uses the Fun ControlNet Union file from `models/model_patches/` through native nodes
+  (`QwenImageDiffsynthControlnet`).
 
 ### Optional — Image input modes
 
@@ -182,7 +184,7 @@ and user-uploaded references.
 
 - **Init-image (img2img)** — denoises at a configurable strength. Simple, but loses
   detail at any denoise value.
-- **Adapter** — feeds via IPAdapter / Redux / ReferenceLatent as a style reference.
+- **Adapter** — feeds the image in as a reference, via IPAdapter, Redux, ReferenceLatent or a reference LoRA.
   No denoising, but less spatially faithful.
 - **Tile ControlNet** — the source image guides generation via tile ControlNet while
   the model renders from noise. Supported on **SD 1.5** and **SDXL**. Requires a tile
@@ -193,7 +195,7 @@ and user-uploaded references.
   pure txt2img (no init image). The target model contributes all pixel-level aesthetic;
   only the composition is borrowed from the source. Ideal for cross-model chaining (e.g.
   Flux 2 Klein provides layout fidelity → Illustrious SDXL applies anime style).
-  Supported on **SD 1.5** and **SDXL**. Requires a structural ControlNet model and
+  Supported on **SD 1.5**, **SDXL**, **Anima** and **Z-Image**. Requires a structural ControlNet model and
   `comfyui_controlnet_aux`.
 - **Ignore** — image is dropped; the step generates from scratch.
 
@@ -291,17 +293,21 @@ the iteration modal and use **Continue session** to keep iterating.
 | `flux` | Flux.1 | Checkpoint, or split (UNet + CLIP-L + T5-XXL + VAE) | ✓ | Redux | — | — | — |
 | `flux2` | Flux 2 (Dev / Klein) | Split only (UNet + CLIP/Mistral or Qwen-3 + VAE) | ✓ | ReferenceLatent | — | — | — |
 | `sd3` | SD 3 / SD 3.5 | Checkpoint + optional external VAE | ✓ | — | — | — | — |
-| `chroma` | ChromaHD | Split only (UNet + T5 encoder + VAE); standard ComfyUI nodes | ✓ | — | — | — | — |
-| `anima` | Anima | Split only (UNet + CLIP/Qwen-3 + Qwen-Image VAE); needs `er_sde` sampler | ✓ | IP-Adapter ¹ | LLLite ² | — | LLLite ² |
-| `zimage` | Z-Image | Split only (UNet + CLIP/Qwen-3 4B + VAE); standard ComfyUI nodes | ✓ | — | — | — | — |
-| `krea2` | Krea 2 | Split only (UNet + CLIP/Qwen3-VL-4B + Qwen-Image VAE); standard ComfyUI nodes | ✓ | — ³ | — | — | — |
+| `chroma` | Chroma1-HD | Split only (UNet + T5 encoder + VAE); standard ComfyUI nodes | ✓ | — | — | — | — |
+| `anima` | Anima | Split only (UNet + CLIP/Qwen-3 + Qwen-Image VAE) | ✓ | IP-Adapter ¹ | LLLite ² | — | LLLite ² |
+| `zimage` | Z-Image | Split only (UNet + CLIP/Qwen-3 4B + VAE); standard ComfyUI nodes | ✓ | — | Fun Union ² | — | Fun Union ² |
+| `krea2` | Krea 2 | Split only (UNet + CLIP/Qwen3-VL-4B + Qwen-Image VAE); standard ComfyUI nodes | ✓ | Style LoRA ³ | — | — | — |
 | `mossimage` | MOSS-Image | Split only (UNet + CLIP/Qwen3.5-9B + FLUX.2 small VAE); native ComfyUI ≥ 0.42 nodes | ✓ | Edit LoRA ⁴ | — | — | — |
 
 ¹ Uses the first reference image only; requires ComfyUI-Anima_IP-Adapter.  
-² Anima ControlNets are LLLite model patches (native `AnimaLLLiteApply`) rather than standard `ControlNetApplyAdvanced`; pose and the other preprocessors come from comfyui_controlnet_aux.  
+² Anima (LLLite) and Z-Image (Fun ControlNet Union) ControlNets are model patches in `models/model_patches/` rather than standard ControlNets; pose and the other preprocessors come from comfyui_controlnet_aux.  
 Structural CN: extracts depth/edges/pose from a previous step's output or a reference image as structure-only guidance while the model generates pure txt2img — used for cross-model style transfer (e.g. Flux 2 Klein → Illustrious SDXL). Requires comfyui_controlnet_aux preprocessor nodes and a matching ControlNet model.  
-³ Krea 2 has native reference-latent conditioning in ComfyUI core, but it's not wired up in ComfyRefinery yet — see [docs/arch/krea2.md](docs/arch/krea2.md).  
+³ Up to three style references through the official style reference LoRA set on the model — see [docs/arch/krea2.md](docs/arch/krea2.md).  
 ⁴ MOSS-Image references go through the official edit LoRA (`TextEncodeMOSSImageEdit`, ComfyUI ≥ 0.43) set on the model — see [docs/arch/mossimage.md](docs/arch/mossimage.md).
+
+Step defaults follow the model file where it matters: Turbo, Schnell, Klein, Raw and similar files get the
+steps and CFG they were trained for, recognised by file name. The workflow editor shows the resulting
+values, and anything set on the step wins.
 
 ### Video
 
@@ -317,15 +323,15 @@ so a portrait generate step chains into a portrait video.
 
 | Key | Name | Loader | Audio |
 |---|---|---|---|
-| `wanvideo` | WanVideo (Wan 2.2) | Split (UNet × 2 + CLIP/T5 + VAE) | — |
-| `hunyuanvideo` | HunyuanVideo | Split (UNet + CLIP/T5 + VAE) | — |
-| `ltxvideo` | LTX-Video / LTX-Video 2.3 AV | Checkpoint (`LTXAVTextEncoderLoader` for 2.3 AV: Gemma 3 12B + T5 from checkpoint) | ✓ ¹ |
-| `cogvideox` | CogVideoX | Checkpoint + VAE + CLIP | — |
+| `wanvideo` | WanVideo (Wan 2.2) | Split (UNet × 2 for 14B, × 1 for 5B + UMT5 + VAE); optional 4-step turbo LoRAs | — |
+| `hunyuanvideo` | HunyuanVideo 1.0 / 1.5 | Split (UNet + two text encoders + VAE) | — |
+| `ltxvideo` | LTX-Video 2.3 | Checkpoint + Gemma 3 12B; optional distilled LoRA + spatial upscaler (two-stage) | ✓ ¹ |
+| `cogvideox` | CogVideoX 1.5 | Split (UNet + T5-XXL + VAE); weights need `scripts/convert-cogvideox.js` | — |
 | `minimaxh3` | MiniMax H3 (Hailuo 3) | Split (UNet + Qwen3-VL-32B + video/audio VAEs) | ✓ ² |
 
-¹ LTX-Video 2.3 AV (`ltx-2.3-22b-dev-fp8.safetensors`) embeds an audio VAE in the same checkpoint — no additional download needed. Enable the **Generate audio** toggle in model settings. Output is a single MP4 with the audio track embedded. Requires a Gemma 3 12B text encoder (`gemma_3_12B_it_fp4_mixed.safetensors`) in `models/text_encoders/`; earlier LTX-Video models use a standard T5-XXL CLIP loader instead.
+¹ LTX-Video 2.3 carries its audio VAE inside the checkpoint. Enable the **Generate audio** toggle in model settings; the output is a single MP4 with sound. See [docs/arch/ltxvideo.md](docs/arch/ltxvideo.md).
 
-² MiniMax H3 generates native stereo audio in the same sampling pass — set the **Audio VAE file** in model settings (leave blank to skip audio). It is also the first architecture with reference-to-video: configure the optional **Ref2VA UNet file** and uploaded references route to `MiniMaxH3ReferenceToVideo` automatically, cited in the prompt as `<Picture 1>…<Picture N>`. Guidance-free (no negative prompt / CFG); optional 8-step (FL2VA) and 4-step (Ref2VA) turbo LoRAs. Requires ComfyUI ≥ 0.30.0 — see [docs/arch/minimaxh3.md](docs/arch/minimaxh3.md).
+² MiniMax H3 generates native stereo audio in the same sampling pass — set the **Audio VAE file** in model settings (leave blank to skip audio). It is also the first architecture with reference-to-video: configure the optional **Ref2VA UNet file** and uploaded references route to `MiniMaxH3ReferenceToVideo` automatically, cited in the prompt as `<Picture 1>…<Picture N>`. Guidance-free (no negative prompt / CFG); optional turbo LoRAs (8 or 4 steps). Requires ComfyUI ≥ 0.30.0 — see [docs/arch/minimaxh3.md](docs/arch/minimaxh3.md).
 
 ---
 
@@ -557,8 +563,8 @@ with open('output.png', 'wb') as f:
 ### Notes
 - The acceptance grace period applies to SDAPI sessions; the browser UI (via the
   broadcast stream) shows the result and a refuse button while it is active.
-- `cfg_scale` is forwarded as both `guidance` and `cfgScale`; each architecture uses
-  whichever applies.
+- `cfg_scale` sets each step's main strength value: `guidance` on architectures that have that
+  field (Flux, Flux 2, Chroma), `cfgScale` on the rest.
 - `POST /sdapi/v1/img2img`: `init_images` are forwarded to the LLM as vision context
   when vision guidance is enabled. They are also uploaded to ComfyUI and used as
   diffusion references when the active workflow step is configured for `adapter` or

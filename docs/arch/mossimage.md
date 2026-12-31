@@ -93,6 +93,9 @@ the chained image), the builder:
 4. samples from an empty latent at the step size — the LoRA redraws the frame with only the
    described change.
 
+ComfyUI's edit template samples with 30 steps, CFG 4, `euler` / `normal` and skip-layer guidance over the
+whole schedule. Set the first four on the step when an edit comes out too weak at the txt2img defaults.
+
 The base model itself has **no image input**: without the edit LoRA set on the model, the adapter
 mode fails the step with a clear error (switch the step to txt2img / init-image instead).
 Up to four references work; say in the prompt what each one is for. The LoRA responds best to
@@ -127,13 +130,15 @@ it, so keep refinement off for layout prompts.
 | Grid | multiples of 16 | same |
 | Steps | 25 (ComfyUI template) — 50 official | 50 |
 | CFG scale | 2.5 (template) — 3 official | 3.0–6.0 |
-| Sampler / scheduler | `er_sde` / `simple` (template) — `euler` official | `euler` / `simple` |
+| Sampler / scheduler | `er_sde` / `simple` (template; both in ComfyUI core) — `euler` official | `euler` / `simple` |
 | Skip-layer guidance | layer 22, 0–50 % of the schedule | same |
 | Shift | 5.0, baked into ComfyUI's model detection; `shift` in step params inserts `ModelSamplingAuraFlow` | same |
 | Negative prompt | `nsfw, worst quality, bad anatomy, watermark, jpeg artifact` | same |
 
 The 25-step / CFG 2.5 / `er_sde` defaults follow kijai's ComfyUI MOSS-Image PR and the official
 template — a speed trade-off. For results closer to OpenMOSS's own, use 50 steps, CFG 3, `euler`.
+
+A `moss_image_base_*` file gets the Base values as its defaults.
 
 Above 2 MP use multi-pass upscaling (hires step at denoise ≈ 0.6) rather than a single large
 canvas; ≥ 8K canvases need tiled VAE decode, which the builder does not emit.
