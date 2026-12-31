@@ -42,7 +42,7 @@ The VAE file needs no conversion.
 | Resolution | 1360×768 |
 | Frames / rate | 81 at 16 fps |
 | Steps | 50 |
-| CFG | 6 |
+| CFG | 4 (3–4; the published value of 6 came out overexposed in our tests) |
 | Scheduler | `simple` |
 | Sampler | fixed: `VOIDSampler`, ComfyUI's port of the model's own DDIM sampler |
 

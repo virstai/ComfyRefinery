@@ -11,7 +11,7 @@ const defaults = {
   frames:    81,
   fps:       16,
   steps:     50,
-  cfgScale:  6.0,
+  cfgScale:  4.0, // the published 6 comes out overexposed with a constant CFG
   scheduler: 'simple',
   negativePrompt: '',
 };
