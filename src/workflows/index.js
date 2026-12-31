@@ -63,9 +63,9 @@ const ARCH_META = {
   anima: {
     label:        'Anima',
     loadingMode:  'split',
-    capabilities: { lora: true, adapter: false, controlNet: true },
-    fields:       { unetName: true, clipL: true, vaeName: true, cfgScale: true, negativePrompt: true, adapterModel: 'ipa', adapterWeight: true, controlNetModel: 'controlnet' },
-    notes:        'Requires Qwen-3 text encoder (qwen_3_06b_base.safetensors) and Qwen-Image VAE. The er_sde sampler is available in recent ComfyUI builds or via the RES4LYF custom node pack. IP-Adapter support is implemented but the adapter weights are not yet publicly released (still in training) — check the comfyui-anima-ipadapter repo for release announcements. ControlNet via Anima-LLLite is supported on generate steps (pose pre-pass); it needs two custom node packs cloned into custom_nodes/: kohya-ss/ComfyUI-Anima-LLLite (no extra deps; LLLite .safetensors weights go in models/controlnet/) and Fannovel16/comfyui_controlnet_aux (pip install -r requirements.txt; DWPose detector models auto-download on first use).',
+    capabilities: { lora: true, adapter: true, controlNet: true, structuralControlNet: true },
+    fields:       { unetName: true, clipL: true, vaeName: true, cfgScale: true, negativePrompt: true, adapterModel: 'ipa', adapterWeight: true, controlNetModel: 'model_patch', structuralControlNetModel: 'model_patch' },
+    notes:        'Requires Qwen-3 text encoder (qwen_3_06b_base.safetensors) and Qwen-Image VAE. The er_sde sampler is available in recent ComfyUI builds or via the RES4LYF custom node pack. ControlNet uses Anima-LLLite weights in models/model_patches/ through native ComfyUI nodes (core ≥ 0.29); pose and the other preprocessors need Fannovel16/comfyui_controlnet_aux. LLLite weights must match the UNet: files trained on Anima Base (28 blocks) have almost no effect on 40-block Anima 2.9B models unless remapped, and ComfyUI reports no error. Reference adapter mode needs LuciferTC9527/ComfyUI-Anima_IP-Adapter and uses the first reference image only.',
   },
   wanvideo: {
     label:        'WanVideo (Wan 2.2)',
@@ -98,8 +98,11 @@ const ARCH_META = {
     videoArch:    true,
     dimMultiple:  16,
     followInputAspect: true,
-    fields:       { unetName: true, clipName: true, vaeName: true, guidance: true },
-    notes:       'Main model goes in models/diffusion_models/ (not checkpoints). Requires two text encoders: clip_l.safetensors and llava_llama3_fp8_scaled.safetensors — set CLIP to clip_l. Has native ComfyUI support (no custom nodes needed on recent ComfyUI).',
+    fields:       { unetName: true, clipL: true, clipName: true, vaeName: true, clipVisionModel: true, guidance: true },
+    fieldHints:   {
+      clipName: 'LLaVA text encoder — llava_llama3_fp8_scaled.safetensors',
+    },
+    notes:       'Native ComfyUI nodes, no custom node pack. Main model goes in models/diffusion_models/. Requires two text encoders: clip_l.safetensors (CLIP-L) and llava_llama3_fp8_scaled.safetensors. For image-to-video also set CLIP Vision to llava_llama3_vision.safetensors.',
   },
   ltxvideo: {
     label:        'LTX-Video',

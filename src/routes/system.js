@@ -16,16 +16,17 @@ const router = express.Router();
 // GET /api/system/info
 router.get('/info', async (req, res) => {
   const cfg = config.load();
-  const [stats, nodeIndex, samplers, assets, llmModels] = await Promise.allSettled([
+  const [stats, nodeInfo, samplers, assets, llmModels] = await Promise.allSettled([
     comfyui.getSystemStats(),
-    comfyui.getNodeIndex(),
+    comfyui.getNodeInfo(),
     comfyui.fetchInputList('KSampler', 'sampler_name'),
     comfyui.getAssets(),
     llm.listModels(cfg),
   ]);
   const sys = stats.status === 'fulfilled' ? stats.value : null;
   const requirements = inspect({
-    nodeIndex:   nodeIndex.status === 'fulfilled' ? nodeIndex.value : {},
+    nodeIndex:      nodeInfo.status === 'fulfilled' ? nodeInfo.value.index : {},
+    requiredInputs: nodeInfo.status === 'fulfilled' ? nodeInfo.value.requiredInputs : {},
     samplers:    samplers.status  === 'fulfilled' ? samplers.value  : [],
     coreVersion: sys?.system?.comfyui_version ?? null,
   });
@@ -55,7 +56,7 @@ router.get('/info', async (req, res) => {
       error:     llmModels.status === 'rejected' ? llmModels.reason.message : null,
       models:    llmModels.status === 'fulfilled' ? llmModels.value : [],
     },
-    nodeIndexAvailable: nodeIndex.status === 'fulfilled',
+    nodeIndexAvailable: nodeInfo.status === 'fulfilled',
     ...requirements,
     files:        a ? files : {},
     fileArchTags: cfg.fileArchTags ?? {},

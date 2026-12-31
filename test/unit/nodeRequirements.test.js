@@ -30,7 +30,7 @@ test('archs are available when every emitted node exists; wrapper-based archs ne
   assert.deepEqual(by.cogvideox.requiredPacks.map(p => p.id), ['cogvideox_wrapper']);
   assert.equal(by.cogvideox.requiredPacks[0].installed, false);
   assert.ok(by.cogvideox.missingNodes.includes('CogVideoXModelLoader'));
-  assert.equal(by.hunyuanvideo.available, false);
+  assert.equal(by.hunyuanvideo.available, true, 'native nodes only');
 });
 
 test('installed packs are detected from their nodes and attributed to a module', () => {
@@ -63,4 +63,19 @@ test('core version gate marks an arch unavailable on old ComfyUI', () => {
   assert.equal(h3.available, false);
   assert.equal(compareVersions('0.34.0', '0.30.0') > 0, true);
   assert.equal(compareVersions('0.30', '0.30.0'), 0);
+});
+
+test('a node whose required inputs changed is reported, for archs and optional features', () => {
+  const nodeIndex = { ...coreIndex(), ModelPatchLoader: 'comfy_extras.nodes_model_patch', AnimaLLLiteApply: 'comfy_extras.nodes_model_patch' };
+  const ok = inspect({ nodeIndex, requiredInputs: { AnimaLLLiteApply: ['model', 'model_patch', 'image'], VAELoader: ['vae_name'] } });
+  assert.equal(ok.packs.find(p => p.id === 'anima_lllite').installed, true);
+  assert.equal(ok.archs.find(a => a.arch === 'anima').available, true);
+
+  const changed = inspect({ nodeIndex, requiredInputs: { AnimaLLLiteApply: ['model', 'something_new'], VAELoader: ['vae_name', 'mode'] } });
+  const pack = changed.packs.find(p => p.id === 'anima_lllite');
+  assert.equal(pack.installed, false);
+  assert.deepEqual(pack.badInputs, ['AnimaLLLiteApply.something_new']);
+  const anima = changed.archs.find(a => a.arch === 'anima');
+  assert.equal(anima.available, false);
+  assert.deepEqual(anima.badInputs, ['VAELoader.mode']);
 });

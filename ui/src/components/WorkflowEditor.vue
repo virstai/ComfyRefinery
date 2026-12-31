@@ -95,7 +95,7 @@
             </label>
           </div>
           <p v-if="step.imageMode === 'structural'" class="hint">
-            Extracts structure (depth map, edges, etc.) from the previous step's output as ControlNet conditioning. The model generates from pure text — full style freedom. Preprocessor is configured on the model (Models panel). End at step % stops CN influence before the final detail passes — lower values (e.g. 0.5) help with faces/eyes at the cost of less structural fidelity.
+            Extracts structure (depth map, edges, pose, etc.) from the previous step's output, or from the first reference image, as ControlNet conditioning. The model generates from pure text — full style freedom. Preprocessor is configured on the model (Models panel). End at step % stops CN influence before the final detail passes — lower values (e.g. 0.5) help with faces/eyes at the cost of less structural fidelity.
           </p>
           <p v-else-if="si > 0" class="hint">Applies to the previous step's output and user-uploaded references. If both are present, the previous step's output takes priority.</p>
         </div>
@@ -419,7 +419,9 @@ function stepFromDef(s) {
   // Unified image mode: chain strategy takes priority over reference strategy
   const chainMode    = s.chainStrategy?.mode;
   const hasTileRef   = s.controlNet?.tile?.enabled;
+  const structRef    = s.controlNet?.structural;
   const fallbackMode = hasTileRef ? 'tile'
+    : structRef?.enabled ? 'structural'
     : (s.referenceStrategy?.diffusion?.mode
        ?? s.referenceStrategy?.diffusion?.many?.mode  // back-compat
        ?? s.referenceStrategy?.diffusion?.one?.mode   // back-compat
@@ -442,8 +444,8 @@ function stepFromDef(s) {
                        ?? s.referenceStrategy?.diffusion?.one?.denoise  // back-compat
                        ?? s.referenceStrategy?.diffusion?.many?.denoise // back-compat
                        ?? '',
-    imageStrength:     s.chainStrategy?.tileStrength ?? s.chainStrategy?.strength ?? s.controlNet?.tile?.strength ?? '',
-    imageEndPercent:   s.chainStrategy?.endPercent ?? '',
+    imageStrength:     s.chainStrategy?.tileStrength ?? s.chainStrategy?.strength ?? s.controlNet?.tile?.strength ?? structRef?.strength ?? '',
+    imageEndPercent:   s.chainStrategy?.endPercent ?? structRef?.endPercent ?? '',
     maxIterations:   s.review?.maxIterations ?? '',
     humanReview:     s.review?.humanReview   ?? false,
     gracePeriod:     s.review?.gracePeriod   ?? '',
@@ -606,7 +608,7 @@ async function save() {
       ...(imageMode === 'structural' && s.imageEndPercent !== '' && { endPercent:  Number(s.imageEndPercent) }),
     } : undefined;
 
-    // ControlNet: pose and/or tile-from-references
+    // ControlNet: pose and/or tile / structural from references
     const controlNetOut = {};
     if (caps.controlNet && s.poseMode !== 'off') {
       controlNetOut.poseMode = s.poseMode;
@@ -617,6 +619,13 @@ async function save() {
         enabled: true,
         ...(s.imageStrength !== '' && { strength: Number(s.imageStrength) }),
         ...(s.imageDenoise  !== '' && { denoise:  Number(s.imageDenoise) }),
+      };
+    }
+    if (caps.structuralControlNet && imageMode === 'structural') {
+      controlNetOut.structural = {
+        enabled: true,
+        ...(s.imageStrength   !== '' && { strength:   Number(s.imageStrength) }),
+        ...(s.imageEndPercent !== '' && { endPercent: Number(s.imageEndPercent) }),
       };
     }
 

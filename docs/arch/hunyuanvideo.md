@@ -32,11 +32,11 @@ Tencent's open-source video generation model using a DiT (Diffusion Transformer)
 
 ## Required custom nodes
 
-Native ComfyUI support is built-in (uses standard `DualCLIPLoader` + `EmptyHunyuanLatentVideo` nodes). Keep ComfyUI updated to access the latest native nodes.
-
-- **ComfyUI-HunyuanVideoWrapper** *(optional, for older ComfyUI or additional features)* — [kijai/ComfyUI-HunyuanVideoWrapper](https://github.com/kijai/ComfyUI-HunyuanVideoWrapper)
+None — native ComfyUI nodes only (`DualCLIPLoader`, `EmptyHunyuanLatentVideo` / `HunyuanImageToVideo`).
 
 ## Notes
+
+Set **CLIP-L** to `clip_l.safetensors` and the text encoder to the LLaVA file. **CLIP Vision** is only used for image-to-video; without it the start image still drives the video, but the text encoder doesn't see it.
 
 Requires ~16 GB VRAM (24 GB recommended). Output is 720p. T2V and I2V use different UNet checkpoint files — check the repackaged repo for the current filenames.
 

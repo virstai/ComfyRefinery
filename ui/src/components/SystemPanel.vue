@@ -47,9 +47,10 @@
           <tr v-for="a in info.archs" :key="a.arch">
             <td><strong>{{ a.label }}</strong><div class="list-row-meta">{{ a.arch }}{{ a.videoArch ? ' · video' : '' }}{{ a.minVersion ? ` · ComfyUI ≥ ${a.minVersion}` : '' }}</div></td>
             <td>
-              <span class="sess-status" :class="a.available ? 'sess-complete' : (a.nodes ? 'sess-error' : 'sess-running')">{{ a.available ? 'available' : (a.nodes ? 'missing nodes' : 'unknown') }}</span>
+              <span class="sess-status" :class="a.available ? 'sess-complete' : (a.nodes ? 'sess-error' : 'sess-running')">{{ a.available ? 'available' : (!a.nodes ? 'unknown' : a.missingNodes.length ? 'missing nodes' : 'incompatible nodes') }}</span>
               <div v-if="!a.coreOk" class="list-row-meta sys-warn">ComfyUI {{ info.comfyui.version }} is older than {{ a.minVersion }}</div>
               <div v-if="a.missingNodes.length" class="list-row-meta" :title="a.missingNodes.join(', ')">missing: {{ a.missingNodes.slice(0, 3).join(', ') }}{{ a.missingNodes.length > 3 ? ` +${a.missingNodes.length - 3}` : '' }}</div>
+              <div v-if="a.badInputs.length" class="list-row-meta" :title="a.badInputs.join(', ')">inputs changed: {{ a.badInputs.slice(0, 3).join(', ') }}{{ a.badInputs.length > 3 ? ` +${a.badInputs.length - 3}` : '' }}</div>
             </td>
             <td>
               <span v-if="!a.requiredPacks.length" class="list-row-meta">core nodes only</span>
@@ -72,6 +73,7 @@
             <td>
               <span class="sess-status" :class="p.installed ? 'sess-complete' : (isRequired(p) ? 'sess-error' : 'sess-running')">{{ p.installed ? 'installed' : (isRequired(p) ? 'missing · required' : 'not installed') }}</span>
               <div v-if="!p.installed && (p.missingNodes.length || p.missingSamplers.length)" class="list-row-meta" :title="[...p.missingNodes, ...p.missingSamplers].join(', ')">missing {{ p.missingNodes.length ? `${p.missingNodes.length} node${p.missingNodes.length === 1 ? '' : 's'}` : '' }}{{ p.missingSamplers.length ? ` sampler ${p.missingSamplers.join(', ')}` : '' }}</div>
+              <div v-if="p.badInputs.length" class="list-row-meta" :title="p.badInputs.join(', ')">inputs changed: {{ p.badInputs.join(', ') }}</div>
             </td>
             <td><div v-for="f in p.features" :key="f.feature" class="list-row-meta"><strong>{{ f.archs.includes('*') ? 'all' : f.archs.join(', ') }}</strong> — {{ f.feature }}{{ f.required ? ' (required)' : '' }}</div></td>
           </tr>
@@ -115,7 +117,7 @@ const search  = ref('');
 const untaggedOnly = ref(false);
 const saving  = ref(null);
 
-const KIND_LABELS = { checkpoints: 'Checkpoints', unets: 'UNets / diffusion models', clips: 'Text encoders', vaes: 'VAEs', loras: 'LoRAs', upscaleModels: 'Upscale models', ipAdapterModels: 'IP-Adapter models', clipVisionModels: 'CLIP Vision', reduxModels: 'Redux / style models', controlNets: 'ControlNets' };
+const KIND_LABELS = { checkpoints: 'Checkpoints', unets: 'UNets / diffusion models', clips: 'Text encoders', vaes: 'VAEs', loras: 'LoRAs', upscaleModels: 'Upscale models', ipAdapterModels: 'IP-Adapter models', clipVisionModels: 'CLIP Vision', reduxModels: 'Redux / style models', controlNets: 'ControlNets', modelPatches: 'Model patches (LLLite)' };
 const kindLabel = k => KIND_LABELS[k] ?? k;
 
 const fileKinds = computed(() => Object.keys(info.value?.files ?? {}).filter(k => Array.isArray(info.value.files[k])));

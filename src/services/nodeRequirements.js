@@ -8,28 +8,33 @@
 //    "available" means "this ComfyUI can run this arch's graph", not a hand-kept list;
 //  - PACKS below: the custom node packs that optional features (adapter modes,
 //    pose / structural ControlNet, device placement) pull in, with the nodes
-//    they must provide and a link.
+//    they must provide and a link. `probe` builds the feature's graph so its
+//    nodes' inputs are checked too, not just their names.
 
 const { buildWorkflow, archMeta } = require('../workflows');
+
+const PROBE_IMAGE = { filename: 'x.png', subfolder: '' };
 
 const PACKS = [
   {
     id: 'controlnet_aux', label: 'comfyui_controlnet_aux', url: 'https://github.com/Fannovel16/comfyui_controlnet_aux',
-    nodes: ['DWPreprocessor', 'MiDaS-DepthMapPreprocessor', 'HEDPreprocessor', 'LineArtPreprocessor', 'AnimeLineArtPreprocessor', 'CannyEdgePreprocessor'],
+    nodes: ['DWPreprocessor', 'MiDaS-DepthMapPreprocessor', 'HEDPreprocessor', 'LineArtPreprocessor', 'AnimeLineArtPreprocessor', 'CannyEdgePreprocessor', 'ScribblePreprocessor'],
     features: [
       { archs: ['anima'],         feature: 'Pose ControlNet pre-pass (DWPose skeleton extraction)' },
-      { archs: ['sd15', 'sdxl'],  feature: 'Structural chain mode (depth / soft-edge / lineart / canny preprocessors)' },
+      { archs: ['sd15', 'sdxl', 'anima'], feature: 'Structural ControlNet mode (depth / soft-edge / lineart / scribble / canny / pose preprocessors)' },
     ],
   },
   {
-    id: 'anima_lllite', label: 'ComfyUI-Anima-LLLite', url: 'https://github.com/kohya-ss/ComfyUI-Anima-LLLite',
-    nodes: ['AnimaLLLiteApply'],
-    features: [{ archs: ['anima'], feature: 'Pose ControlNet apply (LLLite weights)' }],
+    id: 'anima_lllite', label: 'Anima LLLite (ComfyUI core ≥ 0.29)', url: 'https://github.com/Comfy-Org/ComfyUI',
+    nodes: ['ModelPatchLoader', 'AnimaLLLiteApply'],
+    probe: { arch: 'anima', params: { controlNet: { image: PROBE_IMAGE, model: 'x.safetensors' } } },
+    features: [{ archs: ['anima'], feature: 'Pose and structural ControlNet (LLLite weights in models/model_patches/)' }],
   },
   {
-    id: 'anima_ipadapter', label: 'comfyui-anima-ipadapter', url: 'https://github.com/Wenaka2004/comfyui-anima-ipadapter',
-    nodes: ['AnimaIPAdapterLoader', 'AnimaIPAdapterApply', 'AnimaSiglipeEncodeImage'],
-    features: [{ archs: ['anima'], feature: 'Adapter reference mode (disabled until the IP-Adapter weights ship)' }],
+    id: 'anima_ipadapter', label: 'ComfyUI-Anima_IP-Adapter', url: 'https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter',
+    nodes: ['AnimaIPAdapterLoader', 'AnimaIPAdapterApply'],
+    probe: { arch: 'anima', params: { adapterModel: 'x.safetensors', ipAdapterImages: [PROBE_IMAGE] } },
+    features: [{ archs: ['anima'], feature: 'Adapter reference mode (IP-Adapter)' }],
   },
   {
     id: 'ipadapter_plus', label: 'ComfyUI_IPAdapter_plus', url: 'https://github.com/cubiq/ComfyUI_IPAdapter_plus',
@@ -47,11 +52,6 @@ const PACKS = [
     features: [{ archs: ['cogvideox'], feature: 'CogVideoX generation (the whole graph)', required: true }],
   },
   {
-    id: 'hunyuan_wrapper', label: 'ComfyUI-HunyuanVideoWrapper', url: 'https://github.com/kijai/ComfyUI-HunyuanVideoWrapper',
-    nodes: ['HunyuanVideoModelLoader', 'HunyuanVideoTextEncode', 'HunyuanVideoImageToVideo'],
-    features: [{ archs: ['hunyuanvideo'], feature: 'HunyuanVideo loader / encoder / I2V nodes', required: true }],
-  },
-  {
     id: 'res4lyf', label: 'RES4LYF', url: 'https://github.com/ClownsharkBatwing/RES4LYF',
     samplers: ['er_sde'],
     features: [{ archs: ['anima', 'mossimage'], feature: 'er_sde sampler (Anima / MOSS-Image default) — if not in your ComfyUI build' }],
@@ -67,14 +67,35 @@ const DUMMY_MODEL = {
   clipName: 'x.safetensors', vaeName: 'x.safetensors', vae: 'x.safetensors', clip: 'x.safetensors',
 };
 
-// Every node class an arch's base graph emits (text-to-image / text-to-video).
-function archBaseNodes(arch) {
+function probeGraph(arch, params = {}) {
   try {
-    const { workflow } = buildWorkflow({ ...DUMMY_MODEL, id: 'probe', architecture: arch }, { positivePrompt: 'probe' });
-    return [...new Set(Object.values(workflow).map(n => n.class_type))].sort();
+    return buildWorkflow({ ...DUMMY_MODEL, id: 'probe', architecture: arch }, { positivePrompt: 'probe', ...params }).workflow;
   } catch (e) {
     return null; // builder needs more than the dummy provides — report as unknown
   }
+}
+
+const graphNodes = graph => [...new Set(Object.values(graph).map(n => n.class_type))].sort();
+
+// Every node class an arch's base graph emits (text-to-image / text-to-video).
+function archBaseNodes(arch) {
+  const graph = probeGraph(arch);
+  return graph && graphNodes(graph);
+}
+
+// Installed nodes whose required inputs the graph doesn't supply, as "Node.input".
+// Catches a node that was renamed, replaced or changed under the same class name,
+// which ComfyUI would only reject once a job is queued.
+function inputMismatches(graph, requiredInputs) {
+  const out = new Set();
+  for (const { class_type, inputs } of Object.values(graph ?? {})) {
+    const given = Object.keys(inputs);
+    for (const name of requiredInputs[class_type] ?? []) {
+      // dynamic inputs are submitted as "name.sub"
+      if (!given.some(k => k === name || k.startsWith(`${name}.`))) out.add(`${class_type}.${name}`);
+    }
+  }
+  return [...out];
 }
 
 function compareVersions(a, b) {
@@ -87,23 +108,29 @@ function compareVersions(a, b) {
 }
 
 // nodeIndex: { className: pythonModule } from ComfyUI's /object_info.
+// requiredInputs: { className: [input names] } from the same endpoint.
 // samplers: KSampler's sampler_name choices.
 // coreVersion: system_stats.system.comfyui_version.
-function inspect({ nodeIndex = {}, samplers = [], coreVersion = null } = {}) {
+function inspect({ nodeIndex = {}, requiredInputs = {}, samplers = [], coreVersion = null } = {}) {
   const has = n => Object.prototype.hasOwnProperty.call(nodeIndex, n);
 
   const packs = PACKS.map(p => {
     const missingNodes    = (p.nodes ?? []).filter(n => !has(n));
     const missingSamplers = (p.samplers ?? []).filter(s => !samplers.includes(s));
-    const installed = missingNodes.length === 0 && missingSamplers.length === 0;
+    const badInputs = p.probe
+      ? inputMismatches(probeGraph(p.probe.arch, p.probe.params), requiredInputs).filter(x => p.nodes.includes(x.split('.')[0]))
+      : [];
+    const installed = missingNodes.length === 0 && missingSamplers.length === 0 && badInputs.length === 0;
     // Where the pack's nodes actually come from, per ComfyUI (a fork or a core
     // backport may satisfy the same nodes under another module name).
     const modules = [...new Set((p.nodes ?? []).filter(has).map(n => nodeIndex[n]))];
-    return { id: p.id, label: p.label, url: p.url, nodes: p.nodes ?? [], installed, missingNodes, missingSamplers, modules, features: p.features };
+    return { id: p.id, label: p.label, url: p.url, nodes: p.nodes ?? [], installed, missingNodes, missingSamplers, badInputs, modules, features: p.features };
   });
 
   const archs = Object.keys(archMeta).map(arch => {
-    const nodes = archBaseNodes(arch);
+    const graph = probeGraph(arch);
+    const nodes = graph && graphNodes(graph);
+    const badInputs = inputMismatches(graph, requiredInputs);
     const missingNodes = nodes ? nodes.filter(n => !has(n)) : [];
     const packsUsed = packs.filter(p => (p.nodes ?? []).some(n => nodes?.includes(n)));
     const minVersion = CORE_MIN_VERSION[arch] ?? null;
@@ -112,8 +139,8 @@ function inspect({ nodeIndex = {}, samplers = [], coreVersion = null } = {}) {
       .map(p => ({ id: p.id, label: p.label, installed: p.installed, features: p.features.filter(f => f.archs.includes(arch) || f.archs.includes('*')).map(f => f.feature) }));
     return {
       arch, label: archMeta[arch].label ?? arch, videoArch: !!archMeta[arch].videoArch,
-      available: nodes !== null && missingNodes.length === 0 && coreOk,
-      nodes, missingNodes, minVersion, coreOk,
+      available: nodes !== null && missingNodes.length === 0 && badInputs.length === 0 && coreOk,
+      nodes, missingNodes, badInputs, minVersion, coreOk,
       requiredPacks: packsUsed.map(p => ({ id: p.id, label: p.label, installed: p.installed })),
       optionalPacks: optional,
     };

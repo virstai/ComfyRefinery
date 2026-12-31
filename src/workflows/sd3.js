@@ -25,8 +25,8 @@ function build(params) {
   let clipRef  = ["1", 1];
   ({ modelRef, clipRef } = applyLoraChain(nodes, modelRef, clipRef, p.loras));
 
-  nodes["2"] = { class_type: "CLIPTextEncodeSD3", inputs: { text: p.positivePrompt, clip: clipRef } };
-  nodes["3"] = { class_type: "CLIPTextEncodeSD3", inputs: { text: p.negativePrompt, clip: clipRef } };
+  nodes["2"] = { class_type: "CLIPTextEncode", inputs: { text: p.positivePrompt, clip: clipRef } };
+  nodes["3"] = { class_type: "CLIPTextEncode", inputs: { text: p.negativePrompt, clip: clipRef } };
 
   let latentRef;
   let denoise;

@@ -272,6 +272,14 @@
       </label>
     </div>
 
+    <!-- CLIP Vision without a reference adapter (HunyuanVideo I2V) -->
+    <label v-if="!adapterModelType && hasField('clipVisionModel')">CLIP Vision model <span class="hint">(image-to-video)</span>
+      <select v-model="form.clipVisionModel">
+        <option value="">— none —</option>
+        <option v-for="m in files('clipVisionModels')" :key="m" :value="m">{{ m }}</option>
+      </select>
+    </label>
+
     <!-- ControlNet (pose) -->
     <div v-if="hasField('controlNetModel')">
       <hr>
@@ -281,16 +289,20 @@
         <div class="loader-row">
           <select v-model="form.controlNetModel">
             <option value="">— none —</option>
-            <option v-for="m in files('controlNets')" :key="m" :value="m">{{ m }}</option>
+            <option v-for="m in files(cnKind)" :key="m" :value="m">{{ m }}</option>
           </select>
-          <select v-if="multiGpu" v-model="form.devices.controlNet" class="device-select" title="Device this component loads on (needs ComfyUI-MultiGPU)">
+          <select v-if="multiGpu && cnKind === 'controlNets'" v-model="form.devices.controlNet" class="device-select" title="Device this component loads on (needs ComfyUI-MultiGPU)">
             <option v-for="d in deviceOptions" :key="d.id" :value="d.id">{{ d.label }}</option>
           </select>
         </div>
-        <span v-if="!(assets.comfyui?.controlNets ?? []).length" class="hint">
-          No ControlNet models found in ComfyUI's models/controlnet folder.
+        <span v-if="!(assets.comfyui?.[cnKind] ?? []).length" class="hint">
+          No ControlNet models found in ComfyUI's {{ cnKind === 'modelPatches' ? 'models/model_patches' : 'models/controlnet' }} folder.
         </span>
       </label>
+      <p v-if="cnKind === 'modelPatches'" class="hint">
+        LLLite weights must match the UNet's block count: 28 for Anima Base models, 40 for Anima 2.9B.
+        A mismatch gives no error, only almost no effect.
+      </p>
     </div>
 
     <!-- Tile ControlNet (sd15/sdxl) -->
@@ -309,15 +321,15 @@
       </label>
     </div>
 
-    <!-- Structural ControlNet (sd15/sdxl) -->
+    <!-- Structural ControlNet (sd15/sdxl/anima) -->
     <div v-if="hasField('structuralControlNetModel')">
       <hr>
       <strong>Structural ControlNet</strong>
-      <span class="hint"> — extracts depth/edges from a previous step's output as layout guidance; the model generates pure txt2img for full style freedom</span>
+      <span class="hint"> — extracts depth/edges/pose from a previous step's output or a reference image as layout guidance; the model generates pure txt2img for full style freedom</span>
       <label style="margin-top:8px">Structural ControlNet model
         <select v-model="form.structuralControlNetModel">
           <option value="">— none —</option>
-          <option v-for="m in files('controlNets')" :key="m" :value="m">{{ m }}</option>
+          <option v-for="m in files(cnKind)" :key="m" :value="m">{{ m }}</option>
         </select>
       </label>
       <label v-if="form.structuralControlNetModel" style="margin-top:8px">Preprocessor
@@ -327,9 +339,17 @@
           <option value="lineart_realistic">Lineart realistic — matches lineart CN models</option>
           <option value="lineart_anime">Lineart anime — matches lineart CN models</option>
           <option value="canny">Canny edges — matches canny CN models</option>
+          <option value="scribble">Scribble — matches scribble CN models</option>
+          <option value="pose">Pose (DWPose) — matches OpenPose CN models</option>
+          <option value="none">None — the image already is a control map</option>
         </select>
       </label>
-      <p class="hint">
+      <p v-if="cnKind === 'modelPatches'" class="hint">
+        The preprocessor must match the weights: depth → Depth, lineart → Lineart anime, scribble → Scribble,
+        any-test-like → lineart or scribble, pose → Pose. Use None for weights that take a prepared map
+        (3D pose, regional colours). See <em>docs/arch/anima.md</em>.
+      </p>
+      <p v-else class="hint">
         Pick a depth or softedge CN trained for this checkpoint. For Illustrious XL:
         <strong>illustriousXLv0.1_depth_midas_fp16</strong> (stronger spatial layout) or
         <strong>illustriousXLv0.1_Softedge_fp16</strong> (looser, more style freedom).
@@ -628,7 +648,7 @@ function files(kind) {
   return [...tagged, ...current];
 }
 const filteredKinds = computed(() => !showAllFiles.value && arch.value
-  ? ['checkpoints', 'unets', 'clips', 'vaes', 'clipVisionModels', 'controlNets'].filter(k => (props.assets?.comfyui?.[k] ?? []).some(f => (fileTags.value[`${k}:${f}`] ?? []).includes(arch.value)))
+  ? ['checkpoints', 'unets', 'clips', 'vaes', 'clipVisionModels', 'controlNets', 'modelPatches'].filter(k => (props.assets?.comfyui?.[k] ?? []).some(f => (fileTags.value[`${k}:${f}`] ?? []).includes(arch.value)))
   : []);
 
 const multiGpu = computed(() => !!props.assets?.comfyui?.multiGpu);
@@ -691,6 +711,9 @@ const adapterModelList = computed(() => {
   if (adapterModelType.value === 'redux') return props.assets?.comfyui?.reduxModels ?? [];
   return [];
 });
+
+// Asset list the arch's ControlNet weights come from (Anima LLLite files are model patches).
+const cnKind = computed(() => props.archMeta[arch.value]?.fields?.controlNetModel === 'model_patch' ? 'modelPatches' : 'controlNets');
 
 function hasField(name) {
   return !!(props.archMeta[arch.value]?.fields?.[name]);

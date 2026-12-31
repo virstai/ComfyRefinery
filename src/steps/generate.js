@@ -328,6 +328,23 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
     }
   }
 
+  // Step-level structural ControlNet from references (independent of chaining)
+  const cnStruct = stepDef.controlNet?.structural;
+  if (!structuralControlNetParams.structuralControlNet && cnStruct?.enabled && refs.length > 0 && archMeta[arch]?.capabilities?.structuralControlNet) {
+    const structuralModel = ctx.modelConfig?.structuralControlNetModel;
+    if (structuralModel) {
+      structuralControlNetParams = {
+        structuralControlNet: {
+          image:        refs[0],
+          model:        structuralModel,
+          preprocessor: ctx.modelConfig?.structuralControlNetPreprocessor ?? 'depth',
+          strength:     cnStruct.strength ?? 0.9,
+          endPercent:   cnStruct.endPercent,
+        },
+      };
+    }
+  }
+
   const cn = stepDef.controlNet;
   // Pose ControlNet weights come from the generation model's settings; legacy configs may
   // still carry them on the step.

@@ -23,29 +23,34 @@ test('image archs support lora; video archs support nothing', () => {
   }
 });
 
-test('adapter: enabled for sd15/sdxl/flux/flux2/mossimage, disabled for sd3/chroma and anima (weights unreleased)', () => {
-  for (const arch of ['sd15', 'sdxl', 'flux', 'flux2', 'mossimage']) {
+test('adapter: enabled for sd15/sdxl/flux/flux2/anima/mossimage, disabled for the other image archs', () => {
+  for (const arch of ['sd15', 'sdxl', 'flux', 'flux2', 'anima', 'mossimage']) {
     assert.equal(archMeta[arch].capabilities.adapter, true, arch);
   }
-  for (const arch of ['sd3', 'chroma', 'anima', 'zimage', 'krea2']) {
+  for (const arch of ['sd3', 'chroma', 'zimage', 'krea2']) {
     assert.equal(archMeta[arch].capabilities.adapter, false, arch);
   }
 });
 
-test('controlNet (pose pre-pass): sd15, sdxl, anima; tileControlNet + structuralControlNet: sd15 and sdxl only', () => {
+test('controlNet (pose pre-pass): sd15, sdxl, anima; tileControlNet: sd15 and sdxl; structuralControlNet: also anima', () => {
   const poseSupported = ['sd15', 'sdxl', 'anima'];
   for (const arch of architectures) {
     assert.equal(archMeta[arch].capabilities.controlNet, poseSupported.includes(arch), arch);
   }
-  // Tile and structural CN are available on sd15/sdxl only
   for (const arch of ['sd15', 'sdxl']) {
     assert.equal(archMeta[arch].capabilities.tileControlNet,       true, `${arch} tileControlNet`);
     assert.equal(archMeta[arch].capabilities.structuralControlNet, true, `${arch} structuralControlNet`);
   }
-  for (const arch of ['flux', 'flux2', 'anima', 'sd3', 'chroma', 'zimage', 'krea2', 'mossimage']) {
+  for (const arch of ['flux', 'flux2', 'sd3', 'chroma', 'zimage', 'krea2', 'mossimage']) {
     assert.equal(archMeta[arch].capabilities.tileControlNet,       undefined, `${arch} no tileControlNet`);
     assert.equal(archMeta[arch].capabilities.structuralControlNet, undefined, `${arch} no structuralControlNet`);
   }
+});
+
+test('anima: structural ControlNet, no tile; weights are model patches', () => {
+  assert.equal(archMeta.anima.capabilities.structuralControlNet, true);
+  assert.equal(archMeta.anima.capabilities.tileControlNet, undefined);
+  assert.equal(archMeta.anima.fields.controlNetModel, 'model_patch');
 });
 
 test('anima declares the negativePrompt field (drives the workflow editor)', () => {

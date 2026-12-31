@@ -133,7 +133,7 @@ function build(params) {
     const emptyId = id();
     nodes[emptyId] = {
       class_type: 'EmptyHunyuanLatentVideo',
-      inputs: { width, height, video_length: frames, batch_size: 1 },
+      inputs: { width, height, length: frames, batch_size: 1 },
     };
     latentRef = [emptyId, 0];
   }

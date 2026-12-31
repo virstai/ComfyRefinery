@@ -68,7 +68,7 @@ function _buildGraph(nodes, p, seed, modelRef, clipRef, vaeRef) {
       const imgPath = ref.subfolder ? `${ref.subfolder}/${ref.filename}` : ref.filename;
       const loadId  = nextId(); nodes[loadId]  = { class_type: "LoadImage",        inputs: { image: imgPath } };
       const encId   = nextId(); nodes[encId]   = { class_type: "CLIPVisionEncode", inputs: { clip_vision: [cvId, 0], image: [loadId, 0], crop: "center" } };
-      const applyId = nextId(); nodes[applyId] = { class_type: "StyleModelApply",  inputs: { conditioning: condRef, style_model: [smId, 0], clip_vision_output: [encId, 0] } };
+      const applyId = nextId(); nodes[applyId] = { class_type: "StyleModelApply",  inputs: { conditioning: condRef, style_model: [smId, 0], clip_vision_output: [encId, 0], strength: 1.0, strength_type: "multiply" } };
       condRef = [applyId, 0];
     }
   }

@@ -13,7 +13,7 @@ OpenAI, LM Studio, etc.) can be pointed at via `llmBaseUrl` in settings.
 ```bash
 npm start              # production (serve public/)
 npm run dev            # API --watch + Vite hot-reload UI
-npm test               # all 359 tests
+npm test               # all tests
 npm run ui:build       # compile Vue → public/
 ```
 
@@ -38,7 +38,7 @@ API on :3000, Vite dev on :5173. **Always stop the dev server on port 3000 after
   //   → use Illustrious-native CNs: illustriousXLv0.1_depth_midas_fp16.safetensors,
   //     illustriousXLv0.1_Softedge_fp16.safetensors (MIC-Lab, Apache 2.0, HuggingFace)
   //   → must match checkpoint prediction type: Illustrious v0.1 = eps, v3+ = v-pred
-  // anima with pose controlnet: controlNetModel (LLLite weights from models/controlnet/)
+  // anima: controlNetModel (pose) / structuralControlNetModel — LLLite weights from models/model_patches/
   // flux with adapter: adapterModel (redux model), clipVisionModel
   // flux2: no adapter fields (native ReferenceLatent, no external model needed)
   // optional per-component placement (needs ComfyUI-MultiGPU in ComfyUI): 'cpu' | 'cuda:N'; absent = auto
@@ -118,22 +118,22 @@ Generate step LoRA / ControlNet fields:
 - Per-arch support for LoRA / adapter / ControlNet is declared in `ARCH_META[arch].capabilities`
   (`src/workflows/index.js`) — the workflow editor hides unsupported sections, `generate.js` gates
   adapter routing + the `add_lora` tool on it, and pose mode on a non-controlNet arch fails the
-  step with an error. Anima's `adapter` is `false` until the IP-Adapter weights are released.
+  step with an error.
 
   | Capability | sd15 | sdxl | flux | flux2 | anima | zimage | krea2 | mossimage | wanvideo |
   |---|---|---|---|---|---|---|---|---|---|
   | `lora` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-  | `adapter` | ✓ | ✓ | ✓ | ✓ | — (disabled) | — | — | ✓ (edit LoRA) | — |
+  | `adapter` | ✓ | ✓ | ✓ | ✓ | ✓ (first ref) | — | — | ✓ (edit LoRA) | — |
   | `controlNet` (pose, LLLite) | — | — | — | — | ✓ | — | — | — | — |
   | `tileControlNet` | ✓ | ✓ | — | — | — | — | — | — | — |
-  | `structuralControlNet` | ✓ | ✓ | — | — | — | — | — | — | — |
+  | `structuralControlNet` | ✓ | ✓ | — | — | ✓ | — | — | — | — |
 
 `chainStrategy` — how to consume the previous step's output (only active on non-first steps):
 - `{ mode: "txt2img" }` — drop the chained image; generate from noise only
 - `{ mode: "init-image", denoise }` — chained image as VAEEncode init at `denoise` (default 0.5)
 - `{ mode: "adapter" }` — chained image via IPAdapter/Redux/ReferenceLatent (same routing as refs)
 - `{ mode: "tile", tileStrength, denoise }` — tile ControlNet on chained image; **also sets initImage** so the sampler starts from real content not random noise (without init, tile CN vs empty latent produces black images). Requires `tileControlNetModel` on the model config. Supported: sd15, sdxl.
-- `{ mode: "structural", preprocessor, strength }` — **cross-model composition transfer**: runs an inline preprocessor (depth map, soft edges, etc.) on the chained image, then applies the result as ControlNet guidance while the step generates as pure txt2img (no init image). This lets the second model (e.g. Illustrious SDXL) express its own full aesthetic while respecting only the composition from the first (e.g. Flux 2 Klein). `preprocessor`: `"depth"` (MiDaS), `"softedge"` (HED), `"lineart_realistic"`, `"lineart_anime"`, `"canny"`. Requires `structuralControlNetModel` on the model config. Supported: sd15, sdxl. Falls through to txt2img if the model is not set.
+- `{ mode: "structural", preprocessor, strength }` — **cross-model composition transfer**: runs an inline preprocessor (depth map, soft edges, etc.) on the chained image, then applies the result as ControlNet guidance while the step generates as pure txt2img (no init image). This lets the second model (e.g. Illustrious SDXL) express its own full aesthetic while respecting only the composition from the first (e.g. Flux 2 Klein). `preprocessor`: `"depth"` (MiDaS), `"softedge"` (HED), `"lineart_realistic"`, `"lineart_anime"`, `"canny"`, `"scribble"`, `"pose"` (DWPose), `"none"` (image already is a control map). Requires `structuralControlNetModel` on the model config. Supported: sd15, sdxl, anima (LLLite). The same control from an uploaded reference is `controlNet.structural: { enabled, strength, endPercent }` on the step. Falls through to txt2img if the model is not set.
 
 `referenceStrategy.diffusion` — `{ mode, denoise? }` — how to use user-uploaded refs:
 - `mode: "txt2img"` — ignore refs for diffusion (still used for vision notes)
@@ -269,7 +269,7 @@ When `refs.length > 0 && mode === 'adapter'`:
 
 | Architecture | Approach | Params passed to builder |
 |---|---|---|
-| `sd15` / `sdxl` | IPAdapter | `ipAdapterImages: refs` (+ `adapterModel`, `clipVisionModel` from modelConfig) |
+| `sd15` / `sdxl` / `anima` | IPAdapter | `ipAdapterImages: refs` (+ `adapterModel`, `clipVisionModel` from modelConfig) |
 | `flux` | Redux (StyleModelApply) | `reduxImages: refs` (+ `adapterModel` from modelConfig) |
 | `flux2` | Native ReferenceLatent | `referenceImages: refs` (no adapter model needed) |
 | `mossimage` | Edit LoRA + TextEncodeMOSSImageEdit | `referenceImages: refs` (+ `editLoraName` from modelConfig; builder throws without it) |
@@ -302,11 +302,11 @@ Always split-load: `UNETLoader` + `CLIPLoader(type:"flux2")` + `VAELoader`.
 
 ### ComfyUI asset discovery
 `comfyui.fetchInputList(nodeType, inputName)` — handles both old and new `object_info` formats.
-`comfyui.getAssets()` → `{ checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets, devices, multiGpu, errors }`.
-`comfyui.getNodeIndex()` → `{ nodeClass: python_module }` from the full `/object_info` (core = `nodes` / `comfy_extras.*`, custom packs = `custom_nodes.<pack>`); `getSystemStats()` → raw `/system_stats`.
+`comfyui.getAssets()` → `{ checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets, modelPatches, devices, multiGpu, errors }`.
+`comfyui.getNodeInfo()` → `{ index: { nodeClass: python_module }, requiredInputs: { nodeClass: [names] } }` from the full `/object_info` (core = `nodes` / `comfy_extras.*`, custom packs = `custom_nodes.<pack>`); `getSystemStats()` → raw `/system_stats`.
 
 ### System page
-`GET /api/system/info` (`src/routes/system.js`) feeds the **System** view: ComfyUI version / torch / RAM / launch args / package versions, GPUs (+ MultiGPU availability), LLM reachability, and `src/services/nodeRequirements.js`'s report — `PACKS` (custom node packs an optional feature or wrapper-based arch needs, checked by node presence or sampler name) and per-arch availability, which is derived by building each arch's base graph with a dummy config and checking every emitted node class against ComfyUI. `installedPacks` lists every `custom_nodes.*` module ComfyUI loaded (pack versions are not exposed by ComfyUI's API). The page also tags model files with architectures: `cfg.fileArchTags = { "<kind>:<filename>": [arch, …] }` via `PUT /api/system/file-tags { key, archs }` (`config.setFileArchTags`); ModelEditor then lists only the tagged files of a kind for that architecture (plus the current value, with a "show all" escape) once any file of that kind is tagged.
+`GET /api/system/info` (`src/routes/system.js`) feeds the **System** view: ComfyUI version / torch / RAM / launch args / package versions, GPUs (+ MultiGPU availability), LLM reachability, and `src/services/nodeRequirements.js`'s report — `PACKS` (custom node packs an optional feature or wrapper-based arch needs, checked by node presence or sampler name) and per-arch availability, which is derived by building each arch's base graph with a dummy config and checking every emitted node class **and its required inputs** against ComfyUI (`badInputs`, so a node that changed signature under the same name shows up; packs opt in with `probe`). `installedPacks` lists every `custom_nodes.*` module ComfyUI loaded (pack versions are not exposed by ComfyUI's API). The page also tags model files with architectures: `cfg.fileArchTags = { "<kind>:<filename>": [arch, …] }` via `PUT /api/system/file-tags { key, archs }` (`config.setFileArchTags`); ModelEditor then lists only the tagged files of a kind for that architecture (plus the current value, with a "show all" escape) once any file of that kind is tagged.
 
 ### Kill / stop mechanism
 `runPipeline` creates an `AbortController` and puts `signal` on `ctx`. The kill function in `activeKills`:
@@ -492,7 +492,7 @@ data/
 ## Testing
 
 ```bash
-npm test               # all 359 tests
+npm test               # all tests
 npm run test:unit      # unit tests only
 npm run test:int       # integration tests only
 ```
@@ -530,13 +530,11 @@ Integration tests write to a tmpDir; set `DATA_DIR` / `SESSIONS_DIR` / `SKILLS_D
   an arm extended toward the camera) at any strength/schedule, on base or
   finetuned anima models (verified by fixed-seed A/B sweeps). Watch the
   kohya-ss/Anima-LLLite HF repo for stronger pose weight releases.
-- **Anima-LLLite**: ControlNet on anima needs `kohya-ss/ComfyUI-Anima-LLLite`
-  (`cd ComfyUI/custom_nodes && git clone https://github.com/kohya-ss/ComfyUI-Anima-LLLite`,
-  no pip deps). The node is `AnimaLLLiteApply` (verified against the pack:
-  `model, lllite_name, image, strength, start_percent, end_percent, preserve_wrapper`);
-  LLLite `.safetensors` weights go in `ComfyUI/models/controlnet/` and are picked
-  up by the editor's ControlNet-model dropdown. Restart ComfyUI after installing.
-- **ControlNet scope**: Pose ControlNet is anima-only for now; other architecture builders ignore the `controlNet.poseMode` step field. Tile and structural ControlNet are available on sd15 and sdxl.
+- **Anima-LLLite**: uses ComfyUI core nodes (`ModelPatchLoader` + `AnimaLLLiteApply`, core >= 0.29);
+  weights go in `ComfyUI/models/model_patches/`. The kohya-ss node pack once registered the same
+  `AnimaLLLiteApply` name with different inputs; it is no longer used. Weights must match the UNet's
+  block count (28 for Anima Base, 40 for 2.9B): a mismatch raises no error and has almost no effect.
+- **ControlNet scope**: Pose ControlNet is anima-only for now; other architecture builders ignore the `controlNet.poseMode` step field. Tile ControlNet is available on sd15 and sdxl; structural also on anima.
 - **Tile ControlNet requires init image**: tile CN is trained to enhance existing content, not guide random noise. Without an `initImage`, the sampler's empty latent and the tile conditioning are opposed, producing black or heavily degraded output. `generate.js` sets `initImage = chainedInputRef` automatically when `chainStrategy.mode === 'tile'`, so the sampler starts from the chained content.
 - **Structural ControlNet — cross-model style transfer** (`chainStrategy.mode: 'structural'`): extracts a composition-only signal (depth map, soft edges, etc.) from the chained image via an inline preprocessor node, then applies it as ControlNet guidance while the target model runs pure txt2img (no `initImage`). This is the recommended approach for Flux 2 Klein → Illustrious SDXL style transfer: Klein contributes layout fidelity; SDXL contributes all visual aesthetic. Pixel-transfer approaches (adapter, init-image, tile) all carry Klein's appearance to SDXL and suppress its anime style. Requires `comfyui_controlnet_aux` for the preprocessor nodes.
   - **ControlNet model must match checkpoint prediction type**: Illustrious v0.1 = **eps**; v3.0+ and some NoobAI variants = **v-pred**. Mismatched models produce washed-out or noisy images regardless of strength. The MIC-Lab fp16 models (`MIC-Lab/illustriousXLv0.1_controlnet` on HuggingFace) are eps-trained: `illustriousXLv0.1_depth_midas_fp16.safetensors`, `illustriousXLv0.1_Softedge_fp16.safetensors`. Downloaded to `ComfyUI/models/controlnet/`.
@@ -544,6 +542,6 @@ Integration tests write to a tmpDir; set `DATA_DIR` / `SESSIONS_DIR` / `SKILLS_D
   - Preprocessor choice: `depth` preserves spatial layout and lighting; `softedge` preserves shape outlines loosely (more style freedom); `lineart_anime` traces anime contours precisely (strongest guidance, transfers art style too). For cross-model style transfer, `softedge` or `depth` are preferred — `lineart_anime` can over-constrain when the goal is aesthetic freedom.
   - Recommended starting strength: **0.85–0.9** for depth/softedge. Above 1.0 overwhelms prompt composition.
 - **MiniMax H3**: needs ComfyUI ≥ 0.30.0 (native `MiniMaxH3ImageToVideo` / `MiniMaxH3ReferenceToVideo` nodes); on ROCm use ≥ 0.34.0 — 0.31 produced NaN audio / GPU faults on 243-frame takes. Long takes are attention-bound: on ROCm, launching ComfyUI with `--use-ck-attention` roughly halves step time versus PyTorch SDPA (see docs/arch/minimaxh3.md, performance notes). On ROCm the nvfp4 text encoder yields all-NaN conditioning (prompt ignored) — use the int8_convrot encoder (docs/arch/minimaxh3.md). Guidance-free — the video step's guidance/negative params are ignored by this arch. R2V requires the optional `refUnetName` (Ref2VA checkpoint) on the model config; without it, uploaded references fall back to I2V first-frame conditioning. The R2V builder passes reference images as dotted dynamic inputs (`ref_images.ref_image_0` …) as serialized in the official Comfy-Org templates — if a ComfyUI update rejects them, re-export a template via "Save (API format)" to confirm the current serialization. Open weights are 768p-capped and region-restricted (see docs/arch/minimaxh3.md).
-- **Anima IP-Adapter disabled**: builder support exists (`AnimaIPAdapterApply`), but
-  `capabilities.adapter` is `false` for anima because the adapter weights are not yet
-  publicly released — flip the flag in `src/workflows/index.js` when they ship.
+- **Anima IP-Adapter**: needs `LuciferTC9527/ComfyUI-Anima_IP-Adapter`. Its apply node holds one set
+  of image tokens per model, so the builder uses only the first reference. `use_lora` is kept off: the pack leaves
+  its LoRA on the shared model, which changes later non-adapter renders until the model is unloaded.

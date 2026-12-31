@@ -300,13 +300,18 @@ async function getSystemStats() {
   return res.json();
 }
 
-// { nodeClass: pythonModule } for every node ComfyUI has loaded — core nodes
+// Every node ComfyUI has loaded. index: { nodeClass: pythonModule } — core nodes
 // come from "nodes" / "comfy_extras.*", custom packs from "custom_nodes.<pack>".
-async function getNodeIndex() {
+// requiredInputs: { nodeClass: [input names] }.
+async function getNodeInfo() {
   const res = await fetch(`${baseUrl()}/object_info`);
   if (!res.ok) throw new Error(`ComfyUI object_info error ${res.status}`);
   const all = await res.json();
-  return Object.fromEntries(Object.entries(all).map(([name, info]) => [name, info?.python_module ?? 'unknown']));
+  const entries = Object.entries(all);
+  return {
+    index:          Object.fromEntries(entries.map(([name, info]) => [name, info?.python_module ?? 'unknown'])),
+    requiredInputs: Object.fromEntries(entries.map(([name, info]) => [name, Object.keys(info?.input?.required ?? {})])),
+  };
 }
 
 async function getAssets() {
@@ -314,7 +319,7 @@ async function getAssets() {
   // POST /api/models/refresh exists in ComfyUI 0.3+; silently ignored on older builds.
   await fetch(`${baseUrl()}/api/models/refresh`, { method: 'POST' }).catch(() => {});
 
-  const [checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets, devices, multiGpu] = await Promise.allSettled([
+  const [checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets, modelPatches, devices, multiGpu] = await Promise.allSettled([
     fetchInputList('CheckpointLoaderSimple', 'ckpt_name'),
     fetchInputList('VAELoader',              'vae_name'),
     fetchInputList('CLIPLoader',             'clip_name'),
@@ -325,11 +330,12 @@ async function getAssets() {
     fetchInputList('StyleModelLoader',       'style_model_name'),
     fetchInputList('LoraLoader',             'lora_name'),
     fetchInputList('ControlNetLoader',       'control_net_name'),
+    fetchInputList('ModelPatchLoader',       'name'),
       getDevices(),
     hasNode(PROBE_NODE),
   ]);
 
-  const all = [checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets];
+  const all = [checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets, modelPatches];
   return {
     checkpoints:      checkpoints.status      === 'fulfilled' ? checkpoints.value      : [],
     vaes:             vaes.status             === 'fulfilled' ? vaes.value             : [],
@@ -341,6 +347,7 @@ async function getAssets() {
     reduxModels:      reduxModels.status      === 'fulfilled' ? reduxModels.value      : [],
     loras:            loras.status            === 'fulfilled' ? loras.value            : [],
     controlNets:      controlNets.status      === 'fulfilled' ? controlNets.value      : [],
+    modelPatches:     modelPatches.status     === 'fulfilled' ? modelPatches.value     : [],
     devices:          devices.status          === 'fulfilled' ? devices.value          : [],
     multiGpu:         multiGpu.status         === 'fulfilled' ? !!multiGpu.value       : false,
     errors: all.filter(r => r.status === 'rejected').map(r => r.reason.message),
@@ -362,4 +369,4 @@ async function interrupt() {
   try { await fetch(`${baseUrl()}/interrupt`, { method: 'POST' }); } catch { /* best effort */ }
 }
 
-module.exports = { generate, generateVideo, getOutputVideos, getAssets, getDevices, getSystemStats, getNodeIndex, fetchInputList, listLoras, getLoraMetadata, hasNode, uploadImage, interrupt };
+module.exports = { generate, generateVideo, getOutputVideos, getAssets, getDevices, getSystemStats, getNodeInfo, fetchInputList, listLoras, getLoraMetadata, hasNode, uploadImage, interrupt };

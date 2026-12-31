@@ -6,9 +6,9 @@ const generate = require('../../../src/steps/generate');
 
 const types = wf => Object.values(wf).map(n => n.class_type);
 
-test('adapter refMode on anima (capability disabled) falls through to txt2img', () => {
+test('adapter refMode on krea2 (no adapter capability) falls through to txt2img', () => {
   const modelConfig = {
-    architecture: 'anima', unetName: 'anima.safetensors', clipL: 'qwen.safetensors',
+    architecture: 'krea2', unetName: 'krea2.safetensors', clipName: 'qwen.safetensors',
     vaeName: 'vae.safetensors', adapterModel: 'anima_ipa.safetensors',
   };
   const wf = generate.buildComfyWorkflow(
@@ -16,8 +16,7 @@ test('adapter refMode on anima (capability disabled) falls through to txt2img', 
     { params: { ...modelConfig, positivePrompt: 'a knight' } },
     { modelConfig, references: [{ filename: 'ref.png', subfolder: '' }] },
   );
-  assert.ok(!types(wf).includes('AnimaIPAdapterLoader'), 'no adapter loader');
-  assert.ok(!types(wf).includes('AnimaIPAdapterApply'),  'no adapter apply');
+  assert.ok(!types(wf).some(t => t.includes('IPAdapter')), 'no adapter nodes');
   assert.ok(!types(wf).includes('VAEEncode'), 'txt2img — refs not used as init image either');
 });
 
@@ -210,4 +209,20 @@ test('adapter refMode on mossimage without the edit LoRA fails the step with a c
     { params: { ...modelConfig, positivePrompt: 'p' } },
     { modelConfig, references: [{ filename: 'ref.png', subfolder: '' }] },
   ), /Edit LoRA/);
+});
+
+test('structural from references: first reference becomes the control image, still txt2img', () => {
+  const modelConfig = {
+    architecture: 'anima', unetName: 'anima.safetensors', clipL: 'qwen.safetensors', vaeName: 'vae.safetensors',
+    structuralControlNetModel: 'lineart.safetensors', structuralControlNetPreprocessor: 'lineart_anime',
+  };
+  const wf = generate.buildComfyWorkflow(
+    { controlNet: { structural: { enabled: true, strength: 0.7 } } },
+    { params: { ...modelConfig, positivePrompt: 'a knight', width: 1024, height: 1024 } },
+    { modelConfig, references: [{ filename: 'ref.png', subfolder: '' }] },
+  );
+  assert.ok(types(wf).includes('AnimeLineArtPreprocessor'));
+  assert.ok(!types(wf).includes('VAEEncode'), 'not used as init image');
+  const apply = Object.values(wf).find(n => n.class_type === 'AnimaLLLiteApply');
+  assert.equal(apply.inputs.strength, 0.7);
 });
