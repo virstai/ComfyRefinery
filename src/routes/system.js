@@ -16,10 +16,9 @@ const router = express.Router();
 // GET /api/system/info
 router.get('/info', async (req, res) => {
   const cfg = config.load();
-  const [stats, nodeInfo, samplers, assets, llmModels] = await Promise.allSettled([
+  const [stats, nodeInfo, assets, llmModels] = await Promise.allSettled([
     comfyui.getSystemStats(),
     comfyui.getNodeInfo(),
-    comfyui.fetchInputList('KSampler', 'sampler_name'),
     comfyui.getAssets(),
     llm.listModels(cfg),
   ]);
@@ -27,7 +26,6 @@ router.get('/info', async (req, res) => {
   const requirements = inspect({
     nodeIndex:      nodeInfo.status === 'fulfilled' ? nodeInfo.value.index : {},
     requiredInputs: nodeInfo.status === 'fulfilled' ? nodeInfo.value.requiredInputs : {},
-    samplers:    samplers.status  === 'fulfilled' ? samplers.value  : [],
     coreVersion: sys?.system?.comfyui_version ?? null,
   });
   const a = assets.status === 'fulfilled' ? assets.value : null;

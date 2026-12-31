@@ -21,3 +21,11 @@ test('loras: encodes and sampler hang off the chain', () => {
   assert.deepEqual(wf['3'].inputs.clip,  ['30', 1]);
   assert.deepEqual(wf['5'].inputs.model, ['30', 0]);
 });
+
+test('a separate VAE replaces the one in the checkpoint', () => {
+  const { build } = require('../../../src/workflows/sd3');
+  const wf = build({ checkpoint: 'sd3.safetensors', vae: 'my_vae.safetensors', positivePrompt: 'x' });
+  const [vaeId] = Object.entries(wf).find(([, n]) => n.class_type === 'VAELoader');
+  const decode  = Object.values(wf).find(n => n.class_type === 'VAEDecode');
+  assert.deepEqual(decode.inputs.vae, [vaeId, 0]);
+});

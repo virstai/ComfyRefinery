@@ -4,13 +4,18 @@
 // Split loading: unetName + clipName (T5 encoder) + vaeName.
 const { applyLoraChain } = require('./lib/loraChain');
 
+// The negative prompt from ComfyUI's Chroma template (the model relies on one), minus its
+// last sentence, which steers away from illustration and anime styles.
+const DEFAULT_NEGATIVE = "This low quality greyscale unfinished sketch is inaccurate and flawed. The image is very blurred and lacks detail with excessive chromatic aberrations and artifacts. The image is overly saturated with excessive bloom.";
+
 const defaults = {
-  width:          1152,
-  height:         1152,
+  width:          1024,
+  height:         1024,
   steps:          26,
-  guidance:       3.8,
+  guidance:       3.5,       // real CFG (CFGGuider), not Flux-style embedded guidance
   sampler:        'euler',
-  negativePrompt: '',
+  scheduler:      'beta',
+  negativePrompt: DEFAULT_NEGATIVE,
 };
 
 function build(params) {
@@ -35,8 +40,7 @@ function build(params) {
   nodes["10"] = { class_type: "RandomNoise",           inputs: { noise_seed: seed } };
   nodes["11"] = { class_type: "KSamplerSelect",        inputs: { sampler_name: p.sampler } };
 
-  // img2img: swap EmptySD3LatentImage for LoadImage → VAEEncode;
-  // replace BetaSamplingScheduler with BasicScheduler (which has a denoise param).
+  // img2img: swap EmptySD3LatentImage for LoadImage → VAEEncode and lower the denoise.
   let latentRef;
   if (p.initImage) {
     const imgPath = p.initImage.subfolder
@@ -44,14 +48,14 @@ function build(params) {
       : p.initImage.filename;
     nodes["16"] = { class_type: "LoadImage",      inputs: { image: imgPath } };
     nodes["17"] = { class_type: "VAEEncode",       inputs: { pixels: ["16", 0], vae: ["3", 0] } };
-    nodes["12"] = { class_type: "BasicScheduler",  inputs: { model: ["4", 0], scheduler: "simple", steps: p.steps, denoise: p.denoise ?? 0.6 } };
     latentRef = ["17", 0];
   } else {
     nodes["9"]  = { class_type: "EmptySD3LatentImage",   inputs: { width: p.width, height: p.height, batch_size: 1 } };
-    nodes["12"] = { class_type: "BetaSamplingScheduler", inputs: { model: ["4", 0], steps: p.steps, alpha: 0.45, beta: 0.45 } };
     latentRef = ["9", 0];
   }
 
+  const denoise = p.initImage ? (p.denoise ?? 0.6) : 1.0;
+  nodes["12"] = { class_type: "BasicScheduler",        inputs: { model: ["4", 0], scheduler: p.scheduler, steps: p.steps, denoise } };
   nodes["13"] = { class_type: "SamplerCustomAdvanced", inputs: { noise: ["10", 0], guider: ["8", 0], sampler: ["11", 0], sigmas: ["12", 0], latent_image: latentRef } };
   nodes["14"] = { class_type: "VAEDecode",             inputs: { samples: ["13", 0], vae: ["3", 0] } };
   nodes["15"] = { class_type: "SaveImage",             inputs: { filename_prefix: "iterator", images: ["14", 0] } };
@@ -59,4 +63,4 @@ function build(params) {
   return nodes;
 }
 
-module.exports = { build, defaults };
+module.exports = { build, defaults, DEFAULT_NEGATIVE };

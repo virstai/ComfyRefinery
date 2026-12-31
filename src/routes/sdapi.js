@@ -206,7 +206,7 @@ async function handleGenerationRequest(req, res) {
   if (steps    != null) overrides.steps    = Number(steps);
   if (width    != null) overrides.width    = Number(width);
   if (height   != null) overrides.height   = Number(height);
-  if (cfg_scale != null) { overrides.guidance = Number(cfg_scale); overrides.cfgScale = Number(cfg_scale); }
+  if (cfg_scale != null) overrides.sdCfgScale = Number(cfg_scale);
 
   if (sampler_name) {
     const mapped = SAMPLER_MAP[sampler_name.toLowerCase()];
@@ -349,7 +349,7 @@ async function handleGenerationRequest(req, res) {
     seed:         seeds[0] ?? -1,
     all_seeds:    seeds,
     steps:        overrides.steps    ?? null,
-    cfg_scale:    overrides.guidance ?? null,
+    cfg_scale:    overrides.sdCfgScale ?? null,
     width:        overrides.width    ?? null,
     height:       overrides.height   ?? null,
     sampler_name: sampler_name       ?? null,

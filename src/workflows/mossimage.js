@@ -131,4 +131,9 @@ function build(params) {
   return nodes;
 }
 
-module.exports = { build, defaults, DEFAULT_NEGATIVE, EDIT_FORMATS };
+// Defaults that depend on the weights, matched on the model's file name (first match wins).
+const variants = [
+  { match: 'moss_image_base', defaults: { steps: 50, cfgScale: 3, sampler: 'euler' } },
+];
+
+module.exports = { build, defaults, variants, DEFAULT_NEGATIVE, EDIT_FORMATS };

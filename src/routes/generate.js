@@ -516,11 +516,21 @@ function splitOverrides(overrides = {}) {
   return { genParams, review };
 }
 
+// SD API clients send a single cfg_scale. It means embedded guidance on guidance-distilled
+// archs and CFG on the rest; an arch with both (Flux 2) must not get it as CFG as well.
+function paramsForStep(stepDef, { sdCfgScale, ...genParams }, models) {
+  if (sdCfgScale == null) return genParams;
+  const fields = archMeta[models?.[stepDef.modelId]?.architecture]?.fields ?? {};
+  return { ...genParams, [fields.guidance ? 'guidance' : 'cfgScale']: sdCfgScale };
+}
+
 // Build pipelineDef from a workflow's steps, merging in per-request overrides.
 function buildPipelineFromWorkflow(workflow, genParams, review) {
+  const models = config.load().models;
   return workflow.steps.map(stepDef => {
     const merged = { ...stepDef };
-    if (Object.keys(genParams).length) merged.params = { ...(stepDef.params ?? {}), ...genParams };
+    const params = paramsForStep(stepDef, genParams, models);
+    if (Object.keys(params).length) merged.params = { ...(stepDef.params ?? {}), ...params };
     if (Object.keys(review).length)    merged.review = { ...(stepDef.review ?? {}), ...review };
     return merged;
   });

@@ -28,6 +28,8 @@ async function fetchAndUpload(ctx) {
   return comfyui.uploadImage(buffer, filename);
 }
 
+const SAMPLERS = new Set(['KSampler', 'KSamplerAdvanced', 'SamplerCustomAdvanced']);
+
 // Inject a LatentUpscaleBy node between VAEEncode output and KSampler(s).
 // Mutates the workflow object in-place.
 function injectLatentUpscale(workflow, scale) {
@@ -43,7 +45,7 @@ function injectLatentUpscale(workflow, scale) {
 
   for (const node of Object.values(workflow)) {
     if (
-      (node.class_type === 'KSampler' || node.class_type === 'KSamplerAdvanced') &&
+      SAMPLERS.has(node.class_type) &&
       Array.isArray(node.inputs.latent_image) &&
       node.inputs.latent_image[0] === vaeEncodeId
     ) {
@@ -147,7 +149,7 @@ function buildHiresWorkflow(stepDef, prepareResult, ctx) {
   const modelConfig  = ctx.cfg.models?.[stepDef.modelId];
   if (!modelConfig) throw new Error(`Hires upscale: model "${stepDef.modelId}" not found in config`);
 
-  const archDefaults = getDefaults(modelConfig.architecture);
+  const archDefaults = getDefaults(modelConfig.architecture, modelConfig);
   const params = {
     ...archDefaults,
     ...modelConfig,

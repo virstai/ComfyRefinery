@@ -2,7 +2,7 @@
 
 // Anima — 2B parameter anime/illustration model by CircleStone Labs.
 // Split loading only: UNETLoader + CLIPLoader (Qwen-3) + VAELoader (Qwen-Image).
-// er_sde is the recommended sampler; available in recent ComfyUI builds or via RES4LYF.
+// er_sde is the recommended sampler (ComfyUI core).
 
 const { applyLoraChain } = require('./lib/loraChain');
 const { buildPreprocessorNode } = require('./lib/preprocessors');
@@ -110,4 +110,9 @@ function build(params) {
   return nodes;
 }
 
-module.exports = { build, defaults };
+// Defaults that depend on the weights, matched on the model's file name (first match wins).
+const variants = [
+  { match: 'turbo', defaults: { steps: 10, cfgScale: 1 } },
+];
+
+module.exports = { build, defaults, variants };

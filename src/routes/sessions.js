@@ -7,7 +7,7 @@ const comfyui   = require('../services/comfyui');
 const llm       = require('../services/llm');
 const skills    = require('../services/skills');
 const { refreshSkill } = require('../services/skillRefresher');
-const { architectures, archMeta, getDefaults } = require('../workflows');
+const { architectures, archMeta, archVariants, getDefaults } = require('../workflows');
 const loraRegistry = require('../services/loraRegistry');
 
 // GET /api/sessions/config
@@ -197,7 +197,7 @@ router.put('/loras', (req, res) => {
 router.get('/architectures', (req, res) => {
   const result = {};
   for (const arch of architectures) {
-    result[arch] = { ...archMeta[arch], defaults: getDefaults(arch) };
+    result[arch] = { ...archMeta[arch], defaults: getDefaults(arch), variants: archVariants[arch] };
   }
   res.json(result);
 });

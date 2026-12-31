@@ -63,3 +63,17 @@ test('tile controlnet without a tile image: no CN nodes emitted', () => {
   const wf = build({ ...BASE, tileControlNet: { model: 'cn-tile.safetensors' } });
   assert.ok(!wf['62'], 'no ControlNetApplyAdvanced when image is missing');
 });
+
+test('refiner: both passes share one schedule and the switch point', () => {
+  const wf = build({ ...BASE, steps: 30, refinerSwitchAt: 0.8, refinerCheckpoint: 'sdxl_refiner.safetensors' });
+  assert.equal(wf['5'].class_type,  'KSamplerAdvanced');
+  assert.equal(wf['13'].class_type, 'KSamplerAdvanced');
+  assert.equal(wf['5'].inputs.steps, wf['13'].inputs.steps);
+  assert.equal(wf['5'].inputs.end_at_step, 24);
+  assert.equal(wf['13'].inputs.start_at_step, 24);
+  assert.equal(wf['5'].inputs.return_with_leftover_noise, 'enable');
+  assert.equal(wf['13'].inputs.add_noise, 'disable');
+  assert.equal(wf['11'].class_type, 'CLIPTextEncodeSDXLRefiner');
+  assert.equal(wf['11'].inputs.ascore, 6);
+  assert.equal(wf['12'].inputs.ascore, 2.5);
+});

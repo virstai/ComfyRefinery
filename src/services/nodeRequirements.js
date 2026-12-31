@@ -20,8 +20,8 @@ const PACKS = [
     id: 'controlnet_aux', label: 'comfyui_controlnet_aux', url: 'https://github.com/Fannovel16/comfyui_controlnet_aux',
     nodes: ['DWPreprocessor', 'MiDaS-DepthMapPreprocessor', 'HEDPreprocessor', 'LineArtPreprocessor', 'AnimeLineArtPreprocessor', 'CannyEdgePreprocessor', 'ScribblePreprocessor'],
     features: [
-      { archs: ['anima'],         feature: 'Pose ControlNet pre-pass (DWPose skeleton extraction)' },
-      { archs: ['sd15', 'sdxl', 'anima'], feature: 'Structural ControlNet mode (depth / soft-edge / lineart / scribble / canny / pose preprocessors)' },
+      { archs: ['anima', 'zimage'], feature: 'Pose ControlNet pre-pass (DWPose skeleton extraction)' },
+      { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'Structural ControlNet mode (depth / soft-edge / lineart / scribble / canny / pose preprocessors)' },
     ],
   },
   {
@@ -29,6 +29,12 @@ const PACKS = [
     nodes: ['ModelPatchLoader', 'AnimaLLLiteApply'],
     probe: { arch: 'anima', params: { controlNet: { image: PROBE_IMAGE, model: 'x.safetensors' } } },
     features: [{ archs: ['anima'], feature: 'Pose and structural ControlNet (LLLite weights in models/model_patches/)' }],
+  },
+  {
+    id: 'zimage_control', label: 'Z-Image Fun ControlNet (ComfyUI core)', url: 'https://github.com/Comfy-Org/ComfyUI',
+    nodes: ['ModelPatchLoader', 'QwenImageDiffsynthControlnet'],
+    probe: { arch: 'zimage', params: { controlNet: { image: PROBE_IMAGE, model: 'x.safetensors' } } },
+    features: [{ archs: ['zimage'], feature: 'Pose and structural ControlNet (union weights in models/model_patches/)' }],
   },
   {
     id: 'anima_ipadapter', label: 'ComfyUI-Anima_IP-Adapter', url: 'https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter',
@@ -45,16 +51,6 @@ const PACKS = [
     id: 'multigpu', label: 'ComfyUI-MultiGPU', url: 'https://github.com/pollockjj/ComfyUI-MultiGPU',
     nodes: ['UNETLoaderMultiGPU', 'CLIPLoaderMultiGPU', 'DualCLIPLoaderMultiGPU', 'VAELoaderMultiGPU', 'CheckpointLoaderSimpleMultiGPU', 'CLIPVisionLoaderMultiGPU', 'ControlNetLoaderMultiGPU'],
     features: [{ archs: ['*'], feature: 'Device placement — load text encoder / VAEs on another GPU or CPU (model settings)' }],
-  },
-  {
-    id: 'cogvideox_wrapper', label: 'ComfyUI-CogVideoXWrapper', url: 'https://github.com/kijai/ComfyUI-CogVideoXWrapper',
-    nodes: ['CogVideoXModelLoader', 'CogVideoXTextEncode', 'CogVideoXImageEncode', 'CogVideoXEmptyLatentVideo', 'CogVideoXSampler'],
-    features: [{ archs: ['cogvideox'], feature: 'CogVideoX generation (the whole graph)', required: true }],
-  },
-  {
-    id: 'res4lyf', label: 'RES4LYF', url: 'https://github.com/ClownsharkBatwing/RES4LYF',
-    samplers: ['er_sde'],
-    features: [{ archs: ['anima', 'mossimage'], feature: 'er_sde sampler (Anima / MOSS-Image default) — if not in your ComfyUI build' }],
   },
 ];
 
@@ -109,22 +105,20 @@ function compareVersions(a, b) {
 
 // nodeIndex: { className: pythonModule } from ComfyUI's /object_info.
 // requiredInputs: { className: [input names] } from the same endpoint.
-// samplers: KSampler's sampler_name choices.
 // coreVersion: system_stats.system.comfyui_version.
-function inspect({ nodeIndex = {}, requiredInputs = {}, samplers = [], coreVersion = null } = {}) {
+function inspect({ nodeIndex = {}, requiredInputs = {}, coreVersion = null } = {}) {
   const has = n => Object.prototype.hasOwnProperty.call(nodeIndex, n);
 
   const packs = PACKS.map(p => {
     const missingNodes    = (p.nodes ?? []).filter(n => !has(n));
-    const missingSamplers = (p.samplers ?? []).filter(s => !samplers.includes(s));
     const badInputs = p.probe
       ? inputMismatches(probeGraph(p.probe.arch, p.probe.params), requiredInputs).filter(x => p.nodes.includes(x.split('.')[0]))
       : [];
-    const installed = missingNodes.length === 0 && missingSamplers.length === 0 && badInputs.length === 0;
+    const installed = missingNodes.length === 0 && badInputs.length === 0;
     // Where the pack's nodes actually come from, per ComfyUI (a fork or a core
     // backport may satisfy the same nodes under another module name).
     const modules = [...new Set((p.nodes ?? []).filter(has).map(n => nodeIndex[n]))];
-    return { id: p.id, label: p.label, url: p.url, nodes: p.nodes ?? [], installed, missingNodes, missingSamplers, badInputs, modules, features: p.features };
+    return { id: p.id, label: p.label, url: p.url, nodes: p.nodes ?? [], installed, missingNodes, badInputs, modules, features: p.features };
   });
 
   const archs = Object.keys(archMeta).map(arch => {

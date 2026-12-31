@@ -29,3 +29,12 @@ test('loras: chain sits between loaders and ModelSampling/tokenizer', () => {
   assert.deepEqual(wf['4'].inputs.model, ['31', 0], 'ModelSamplingAuraFlow patches the post-lora model');
   assert.deepEqual(wf['5'].inputs.clip,  ['31', 1], 'tokenizer reads the post-lora clip');
 });
+
+test('beta schedule and a default negative prompt; an explicit negative wins', () => {
+  const { DEFAULT_NEGATIVE } = require('../../../src/workflows/chroma');
+  const texts = wf => Object.values(wf).filter(n => n.class_type === 'CLIPTextEncode').map(n => n.inputs.text);
+  const wf = build(BASE);
+  assert.equal(Object.values(wf).find(n => n.class_type === 'BasicScheduler').inputs.scheduler, 'beta');
+  assert.ok(DEFAULT_NEGATIVE.length > 20 && texts(wf).includes(DEFAULT_NEGATIVE));
+  assert.ok(texts(build({ ...BASE, negativePrompt: 'blurry' })).includes('blurry'));
+});

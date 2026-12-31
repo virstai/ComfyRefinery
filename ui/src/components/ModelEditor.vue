@@ -100,7 +100,7 @@
     </label>
 
     <!-- CLIP-L (Flux / Anima) -->
-    <label v-if="showSplitField && hasField('clipL')">CLIP-L file
+    <label v-if="showSplitField && hasField('clipL')">{{ fieldLabel('clipL') || 'CLIP-L file' }}
       <div class="loader-row">
         <select v-model="form.clipL">
           <option value="">— select —</option>
@@ -111,6 +111,8 @@
         </select>
       </div>
     </label>
+
+    <p v-if="showSplitField && hasField('clipL') && fieldHint('clipL')" class="hint">{{ fieldHint('clipL') }}</p>
 
     <!-- T5-XXL (Flux only) -->
     <label v-if="showSplitField && hasField('t5xxl')">T5-XXL file
@@ -143,7 +145,15 @@
     </label>
     <p v-if="hasField('distilledLoraName') && fieldHint('distilledLoraName')" class="hint">{{ fieldHint('distilledLoraName') }}</p>
 
-    <!-- Edit LoRA for reference-image conditioning (MOSS-Image) -->
+    <!-- Second turbo LoRA for the low-noise expert (Wan 2.2 MoE) -->
+    <label v-if="hasField('distilledLoraName2')">{{ fieldLabel('distilledLoraName2') || 'Low-noise turbo LoRA' }} <span class="hint">(optional)</span>
+      <select v-model="form.distilledLoraName2">
+        <option value="">— none —</option>
+        <option v-for="l in assets.comfyui?.loras ?? []" :key="l" :value="l">{{ l }}</option>
+      </select>
+    </label>
+
+    <!-- Edit / reference LoRA for reference images (MOSS-Image, Krea 2) -->
     <label v-if="hasField('editLoraName')">{{ fieldLabel('editLoraName') || 'Edit LoRA' }} <span class="hint">(optional)</span>
       <select v-model="form.editLoraName">
         <option value="">— none —</option>
@@ -158,6 +168,25 @@
         <input type="checkbox" v-model="form.slg"> Skip-layer guidance <span class="hint">(negative branch skips layer 22 for the first half of sampling — the official setting; off looks more realistic but can collapse detail or over-saturate anime styles)</span>
       </label>
     </div>
+
+    <!-- Spatial latent upscaler → two-stage sampling (LTX-2.3) -->
+    <label v-if="hasField('upscaleModel')">{{ fieldLabel('upscaleModel') || 'Latent upscaler' }} <span class="hint">(optional)</span>
+      <select v-model="form.upscaleModel">
+        <option value="">— none (single stage at full size) —</option>
+        <option v-for="u in assets.comfyui?.latentUpscaleModels ?? []" :key="u" :value="u">{{ u }}</option>
+      </select>
+      <span v-if="!(assets.comfyui?.latentUpscaleModels ?? []).length" class="hint">No latent upscalers found in ComfyUI (models/latent_upscale_models/).</span>
+    </label>
+    <p v-if="hasField('upscaleModel') && fieldHint('upscaleModel')" class="hint">{{ fieldHint('upscaleModel') }}</p>
+
+    <!-- Sampling recipe (LTX-2.3: distilled vs full) -->
+    <label v-if="fieldOptions('samplingMode')">{{ fieldLabel('samplingMode') || 'Sampling mode' }}
+      <select v-model="form.samplingMode">
+        <option value="">— automatic —</option>
+        <option v-for="opt in fieldOptions('samplingMode')" :key="opt" :value="opt">{{ opt }}</option>
+      </select>
+    </label>
+    <p v-if="fieldOptions('samplingMode') && fieldHint('samplingMode')" class="hint">{{ fieldHint('samplingMode') }}</p>
 
     <!-- Reference-mode turbo LoRA (MiniMax H3 Ref2VA) -->
     <label v-if="hasField('refDistilledLoraName')">{{ fieldLabel('refDistilledLoraName') || 'Reference turbo LoRA' }} <span class="hint">(optional)</span>
@@ -190,11 +219,11 @@
     </label>
     <p v-if="showSplitField && hasField('vaeName') && fieldHint('vaeName')" class="hint">{{ fieldHint('vaeName') }}</p>
 
-    <!-- Audio VAE (MiniMax H3) -->
-    <label v-if="showSplitField && hasField('audioVaeName')">{{ fieldLabel('audioVaeName') || 'Audio VAE file' }} <span class="hint">(optional)</span>
+    <!-- Audio VAE (MiniMax H3: split archs; LTX-2.3: 'always', optional external file) -->
+    <label v-if="(showSplitField || hasFieldAlways('audioVaeName')) && hasField('audioVaeName')">{{ fieldLabel('audioVaeName') || 'Audio VAE file' }} <span class="hint">(optional)</span>
       <div class="loader-row">
         <select v-model="form.audioVaeName">
-          <option value="">— none (no audio) —</option>
+          <option value="">— none —</option>
           <option v-for="v in files('vaes')" :key="v" :value="v">{{ v }}</option>
         </select>
         <select v-if="multiGpu" v-model="form.devices.audioVae" class="device-select" title="Device this component loads on (needs ComfyUI-MultiGPU)">
@@ -202,7 +231,7 @@
         </select>
       </div>
     </label>
-    <p v-if="showSplitField && hasField('audioVaeName') && fieldHint('audioVaeName')" class="hint">{{ fieldHint('audioVaeName') }}</p>
+    <p v-if="(showSplitField || hasFieldAlways('audioVaeName')) && hasField('audioVaeName') && fieldHint('audioVaeName')" class="hint">{{ fieldHint('audioVaeName') }}</p>
 
     <!-- VAE precision enum (e.g. WanVideo) -->
     <label v-if="showSplitField && fieldOptions('vaePrecision')">{{ fieldLabel('vaePrecision') || 'VAE precision' }}
@@ -213,6 +242,7 @@
     </label>
 
     <!-- External VAE override (checkpoint archs) -->
+    <p v-if="showCheckpoint && hasField('vae') && fieldHint('vae')" class="hint" style="margin-bottom:2px">{{ fieldHint('vae') }}</p>
     <label v-if="showCheckpoint && hasField('vae')">External VAE <span class="hint">(optional — overrides baked-in)</span>
       <div class="loader-row">
         <select v-model="form.vae">
@@ -299,10 +329,7 @@
           No ControlNet models found in ComfyUI's {{ cnKind === 'modelPatches' ? 'models/model_patches' : 'models/controlnet' }} folder.
         </span>
       </label>
-      <p v-if="cnKind === 'modelPatches'" class="hint">
-        LLLite weights must match the UNet's block count: 28 for Anima Base models, 40 for Anima 2.9B.
-        A mismatch gives no error, only almost no effect.
-      </p>
+      <p v-if="fieldHint('controlNetModel')" class="hint">{{ fieldHint('controlNetModel') }}</p>
     </div>
 
     <!-- Tile ControlNet (sd15/sdxl) -->
@@ -344,11 +371,7 @@
           <option value="none">None — the image already is a control map</option>
         </select>
       </label>
-      <p v-if="cnKind === 'modelPatches'" class="hint">
-        The preprocessor must match the weights: depth → Depth, lineart → Lineart anime, scribble → Scribble,
-        any-test-like → lineart or scribble, pose → Pose. Use None for weights that take a prepared map
-        (3D pose, regional colours). See <em>docs/arch/anima.md</em>.
-      </p>
+      <p v-if="fieldHint('structuralControlNetModel')" class="hint">{{ fieldHint('structuralControlNetModel') }}</p>
       <p v-else class="hint">
         Pick a depth or softedge CN trained for this checkpoint. For Illustrious XL:
         <strong>illustriousXLv0.1_depth_midas_fp16</strong> (stronger spatial layout) or
@@ -625,7 +648,7 @@ const form = reactive({
   vae: '', useRefiner: false, refinerCheckpoint: '',
   adapterModel: '', clipVisionModel: '', adapterWeight: '', controlNetModel: '', tileControlNetModel: '', structuralControlNetModel: '', structuralControlNetPreprocessor: 'depth',
   modelQuantization: '', vaePrecision: '',
-  distilledLoraName: '', enableAudio: false, editLoraName: '', slg: true,
+  distilledLoraName: '', distilledLoraName2: '', enableAudio: false, upscaleModel: '', samplingMode: '', editLoraName: '', slg: true,
   refUnetName: '', audioVaeName: '', refDistilledLoraName: '',
   devices: blankDevices(),
 });
@@ -675,6 +698,8 @@ watch(() => props.model, m => {
   form.clipName          = m.clipName          ?? '';
   form.vaeName           = m.vaeName           ?? '';
   form.vae               = m.vae               ?? '';
+  form.upscaleModel      = m.upscaleModel      ?? '';
+  form.samplingMode      = m.samplingMode      ?? '';
   form.useRefiner        = !!m.refinerCheckpoint;
   form.refinerCheckpoint = m.refinerCheckpoint ?? '';
   form.adapterModel              = m.adapterModel              ?? '';
@@ -687,6 +712,7 @@ watch(() => props.model, m => {
   form.distilledLoraName         = m.distilledLoraName         ?? '';
   form.enableAudio               = !!m.enableAudio;
   form.editLoraName              = m.editLoraName              ?? '';
+  form.distilledLoraName2        = m.distilledLoraName2        ?? '';
   form.slg                       = m.slg !== false;
   form.refUnetName               = m.refUnetName               ?? '';
   form.audioVaeName              = m.audioVaeName              ?? '';
@@ -756,10 +782,13 @@ async function save() {
     clipName:          ((isSplit.value || hasFieldAlways('clipName')) && form.clipName) ? form.clipName : null,
     distilledLoraName: hasField('distilledLoraName') ? (form.distilledLoraName || null) : null,
     enableAudio:       hasField('enableAudio') ? form.enableAudio : null,
+    distilledLoraName2: hasField('distilledLoraName2') ? (form.distilledLoraName2 || null) : null,
+    upscaleModel:      hasField('upscaleModel') ? (form.upscaleModel || null) : null,
+    samplingMode:      fieldOptions('samplingMode') ? (form.samplingMode || null) : null,
     editLoraName:      hasField('editLoraName') ? (form.editLoraName || null) : null,
     slg:               hasField('slg') ? form.slg : null,
     refUnetName:          (isSplit.value && hasField('refUnetName'))  ? (form.refUnetName  || null) : null,
-    audioVaeName:         (isSplit.value && hasField('audioVaeName')) ? (form.audioVaeName || null) : null,
+    audioVaeName:         ((isSplit.value || hasFieldAlways('audioVaeName')) && hasField('audioVaeName')) ? (form.audioVaeName || null) : null,
     refDistilledLoraName: hasField('refDistilledLoraName') ? (form.refDistilledLoraName || null) : null,
     devices:              { ...form.devices },   // server drops 'auto' entries
     vae:               form.vae              || null,

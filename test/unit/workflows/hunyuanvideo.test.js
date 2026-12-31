@@ -58,3 +58,27 @@ test('hunyuanvideo T2V: CreateVideo uses fps and SaveVideo is present', () => {
   assert.equal(cv.inputs.fps, 30);
   assert.ok(sv, 'SaveVideo present');
 });
+
+const V15 = { ...BASE, unetName: 'hunyuanvideo1.5_720p_t2v_fp16.safetensors', clipName: 'qwen.safetensors', clipL: 'byt5.safetensors' };
+const one = (wf, type) => Object.values(wf).find(n => n.class_type === type);
+
+test('hunyuanvideo 1.5: own text encoders, latent and real CFG', () => {
+  const wf = build({ ...V15, width: 1280, height: 720, negativePrompt: 'blurry' });
+  assert.deepEqual(one(wf, 'DualCLIPLoader').inputs, { clip_name1: 'qwen.safetensors', clip_name2: 'byt5.safetensors', type: 'hunyuan_video_15' });
+  assert.ok(one(wf, 'EmptyHunyuanVideo15Latent'));
+  assert.equal(one(wf, 'CFGGuider').inputs.cfg, 6);
+  assert.equal(wf['20'].inputs.text, 'blurry');
+  assert.ok(!one(wf, 'FluxGuidance'));
+  assert.equal(one(wf, 'ModelSamplingSD3').inputs.shift, 9);
+  assert.equal(one(build({ ...V15, width: 848, height: 480 }), 'ModelSamplingSD3').inputs.shift, 5);
+});
+
+test('hunyuanvideo 1.5 I2V: start image, optional vision encoder, sampler takes the node latent', () => {
+  const p  = { ...V15, width: 1280, height: 720, inputRef: { filename: 'ref.png', subfolder: '' }, isI2V: true };
+  const wf = build({ ...p, clipVisionModel: 'sigclip.safetensors' });
+  assert.deepEqual(wf['9'].inputs.clip_vision_output, ['8', 0]);
+  assert.deepEqual(one(wf, 'SamplerCustomAdvanced').inputs.latent_image, ['9', 2]);
+  assert.deepEqual(one(wf, 'CFGGuider').inputs.negative, ['9', 1]);
+  assert.equal(one(wf, 'ModelSamplingSD3').inputs.shift, 7);
+  assert.equal(build(p)['9'].inputs.clip_vision_output, undefined);
+});

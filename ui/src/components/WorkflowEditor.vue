@@ -260,6 +260,32 @@
             <input type="number" v-model.number="step.cfgScale" step="0.5" :placeholder="archDefault(si, 'cfgScale')">
           </label>
         </div>
+        <label v-if="showNegative(si)">Negative prompt <span class="hint">(blank = the model's default)</span>
+          <textarea v-model="step.negativePrompt" rows="2" :placeholder="archDefault(si, 'negativePrompt')"></textarea>
+        </label>
+        <!-- LoRAs -->
+        <div class="review-block" v-if="archCap(si, 'lora')">
+          <strong>LoRAs</strong>
+          <div v-for="(l, li) in step.loras" :key="li" class="row" style="margin-top:6px">
+            <label>Always-on LoRA
+              <select v-model="l.name">
+                <option value="">— select —</option>
+                <option v-for="lr in lorasForStep(si)" :key="lr.filename" :value="lr.filename">{{ lr.label }} ({{ lr.filename }})</option>
+              </select>
+            </label>
+            <label>Weight
+              <input type="number" v-model.number="l.weight" min="0" max="2" step="0.05">
+            </label>
+            <button
+              class="small danger"
+              style="flex:0 0 auto; min-width:0; align-self:flex-end; margin-bottom:15px"
+              @click="step.loras.splice(li, 1)"
+            >Remove</button>
+          </div>
+          <button class="small secondary" style="margin-top:6px" @click="step.loras.push({ name: '', weight: 1.0 })">+ Add always-on LoRA</button>
+          <p v-if="!lorasForStep(si).length" class="hint">No LoRAs registered for this model's architecture — see the LoRAs panel.</p>
+        </div>
+
         <p class="hint">
           Video step is always last — no review loop; use ↻ Redo on the run view to roll extra takes.
           Leave width/height blank to match the input image's aspect ratio (fitted to the model's
@@ -358,15 +384,15 @@ function blankUpscaleStep() {
 function blankVideoStep() {
   return {
     type: 'video',
-    modelId: '', width: '', height: '', duration: '', fps: '', steps: '', guidance: '', cfgScale: '',
+    modelId: '', width: '', height: '', duration: '', fps: '', steps: '', guidance: '', cfgScale: '', negativePrompt: '',
+    loras: [],
   };
 }
 
 // Resolve the effective fps for a video step (entered value → arch default → 24)
 function effectiveFps(step) {
   if (step.fps !== '') return Number(step.fps);
-  const arch = props.config.models?.[step.modelId]?.architecture;
-  return props.archMeta[arch]?.defaults?.fps ?? 24;
+  return modelDefaults(step.modelId)?.fps ?? 24;
 }
 
 // Convert stored frames to display seconds (round to 1 decimal)
@@ -402,7 +428,7 @@ function stepFromDef(s) {
     const fps     = s.params?.fps ?? null;
     const frames  = s.params?.frames ?? null;
     const arch    = props.config.models?.[s.modelId]?.architecture;
-    const defFps  = props.archMeta[arch]?.defaults?.fps ?? 24;
+    const defFps  = modelDefaults(s.modelId)?.fps ?? 24;
     const duration = frames != null ? framesToSeconds(frames, fps ?? defFps) : '';
     return {
       type:     'video',
@@ -414,6 +440,8 @@ function stepFromDef(s) {
       steps:    s.params?.steps        ?? '',
       guidance: s.params?.guidance     ?? '',
       cfgScale: s.params?.cfgScale     ?? '',
+      negativePrompt: s.params?.negativePrompt ?? '',
+      loras:    (s.loras ?? []).map(l => ({ ...l })),
     };
   }
   // Unified image mode: chain strategy takes priority over reference strategy
@@ -471,22 +499,37 @@ function stepArch(si) {
   return modelId ? (props.config.models?.[modelId]?.architecture ?? '') : '';
 }
 
+// Arch defaults, adjusted for the model's weights (same rule as getDefaults in src/workflows)
+function modelDefaults(modelId) {
+  const m    = props.config.models?.[modelId];
+  const meta = props.archMeta[m?.architecture];
+  if (!meta) return null;
+  const file = m?.unetName || m?.checkpoint;
+  const hit  = file && meta.variants?.find(v => new RegExp(v.match, 'i').test(file));
+  return { ...meta.defaults, ...(hit ? hit.defaults : {}) };
+}
+
+function stepDefaults(si) { return modelDefaults(form.steps[si]?.modelId); }
+
 function archDefault(si, key) {
-  const arch = stepArch(si);
-  const d = arch ? props.archMeta[arch]?.defaults : null;
+  const d = stepDefaults(si);
   return d?.[key] != null ? String(d[key]) : 'default';
 }
 
 // Default clip length in seconds, derived from the arch's frames/fps defaults
 function archDefaultDuration(si) {
-  const d = props.archMeta[stepArch(si)]?.defaults;
+  const d = stepDefaults(si);
   return d?.frames && d?.fps ? String(framesToSeconds(d.frames, d.fps)) : 'default';
 }
 
-// MiniMax H3 lowers the default step count to the turbo LoRA's trained count
+// A turbo / distilled LoRA on the model lowers the default to its trained step count
 function videoStepsPlaceholder(si) {
   const m = props.config.models?.[form.steps[si]?.modelId];
-  if (m?.architecture === 'minimaxh3' && m?.distilledLoraName) return '8 (turbo)';
+  if (m?.distilledLoraName) {
+    if (m.architecture === 'minimaxh3') return `${/(\d+)[-_]?steps?/i.exec(m.distilledLoraName)?.[1] ?? 8} (turbo)`;
+    if (m.architecture === 'wanvideo')  return '4 (turbo)';
+    if (m.architecture === 'ltxvideo' && m.samplingMode !== 'full') return '8 (distilled)';
+  }
   return archDefault(si, 'steps');
 }
 
@@ -524,6 +567,12 @@ const videoModels = computed(() =>
     .filter(([, m]) => props.archMeta[m.architecture]?.videoArch)
     .map(([id, m]) => ({ id, label: m.label || id }))
 );
+
+// The step's always-on LoRAs as saved: { loras } or nothing.
+function lorasOut(s) {
+  const loras = (s.loras ?? []).filter(l => l.name).map(l => ({ name: l.name, weight: Number(l.weight) || 1.0 }));
+  return loras.length ? { loras } : {};
+}
 
 async function save() {
   if (!form.label.trim()) return alert('Enter a name for this workflow.');
@@ -588,7 +637,9 @@ async function save() {
           ...(s.steps    !== '' && { steps:    Number(s.steps) }),
           ...(s.guidance !== '' && { guidance: Number(s.guidance) }),
           ...(s.cfgScale !== '' && { cfgScale: Number(s.cfgScale) }),
+          ...(s.negativePrompt?.trim() && { negativePrompt: s.negativePrompt.trim() }),
         },
+        ...(capsForModel(s.modelId).lora && lorasOut(s)),
       };
     }
 
@@ -653,7 +704,7 @@ async function save() {
           ...(imageMode === 'init-image' && { denoise: Number(s.imageDenoise) || 0.6 }),
         },
       },
-      ...(caps.lora && s.loras.some(l => l.name) && { loras: s.loras.filter(l => l.name).map(l => ({ name: l.name, weight: Number(l.weight) || 1.0 })) }),
+      ...(caps.lora && lorasOut(s)),
       llmLoras: caps.lora ? s.llmLoras : false,
       ...(Object.keys(controlNetOut).length && { controlNet: controlNetOut }),
     };

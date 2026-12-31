@@ -72,7 +72,7 @@
             <td><a :href="p.url" target="_blank" rel="noopener">{{ p.label }}</a><div v-if="p.modules.length" class="list-row-meta">{{ p.modules.map(m => m.replace(/^custom_nodes\./, '')).join(', ') }}</div></td>
             <td>
               <span class="sess-status" :class="p.installed ? 'sess-complete' : (isRequired(p) ? 'sess-error' : 'sess-running')">{{ p.installed ? 'installed' : (isRequired(p) ? 'missing · required' : 'not installed') }}</span>
-              <div v-if="!p.installed && (p.missingNodes.length || p.missingSamplers.length)" class="list-row-meta" :title="[...p.missingNodes, ...p.missingSamplers].join(', ')">missing {{ p.missingNodes.length ? `${p.missingNodes.length} node${p.missingNodes.length === 1 ? '' : 's'}` : '' }}{{ p.missingSamplers.length ? ` sampler ${p.missingSamplers.join(', ')}` : '' }}</div>
+              <div v-if="!p.installed && p.missingNodes.length" class="list-row-meta" :title="p.missingNodes.join(', ')">missing {{ p.missingNodes.length }} node{{ p.missingNodes.length === 1 ? '' : 's' }}</div>
               <div v-if="p.badInputs.length" class="list-row-meta" :title="p.badInputs.join(', ')">inputs changed: {{ p.badInputs.join(', ') }}</div>
             </td>
             <td><div v-for="f in p.features" :key="f.feature" class="list-row-meta"><strong>{{ f.archs.includes('*') ? 'all' : f.archs.join(', ') }}</strong> — {{ f.feature }}{{ f.required ? ' (required)' : '' }}</div></td>

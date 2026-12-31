@@ -60,7 +60,6 @@ test('system info reports ComfyUI, devices, packs, archs, files and an unreachab
   assert.deepEqual(info.comfyui.devices.map(d => d.id), ['cuda:0']);
   assert.equal(info.comfyui.multiGpu, true);
   assert.equal(info.llm.reachable, false);
-  assert.ok(info.packs.find(p => p.id === 'res4lyf').installed, 'er_sde sampler present');
   assert.equal(info.packs.find(p => p.id === 'multigpu').installed, false, 'only one MultiGPU node in the fake index');
   assert.ok(info.archs.find(a => a.arch === 'sdxl').missingNodes.length > 0, 'fake ComfyUI lacks the sdxl nodes');
   assert.ok(info.installedPacks.find(p => p.name === 'some-pack'));

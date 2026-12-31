@@ -6,11 +6,8 @@ const generate = require('../../../src/steps/generate');
 
 const types = wf => Object.values(wf).map(n => n.class_type);
 
-test('adapter refMode on krea2 (no adapter capability) falls through to txt2img', () => {
-  const modelConfig = {
-    architecture: 'krea2', unetName: 'krea2.safetensors', clipName: 'qwen.safetensors',
-    vaeName: 'vae.safetensors', adapterModel: 'anima_ipa.safetensors',
-  };
+test('adapter refMode on an arch without the capability falls through to txt2img', () => {
+  const modelConfig = { architecture: 'sd3', checkpoint: 'sd3.safetensors', adapterModel: 'ipa.safetensors' };
   const wf = generate.buildComfyWorkflow(
     { referenceStrategy: { diffusion: { mode: 'adapter' } } },
     { params: { ...modelConfig, positivePrompt: 'a knight' } },
@@ -18,6 +15,19 @@ test('adapter refMode on krea2 (no adapter capability) falls through to txt2img'
   );
   assert.ok(!types(wf).some(t => t.includes('IPAdapter')), 'no adapter nodes');
   assert.ok(!types(wf).includes('VAEEncode'), 'txt2img — refs not used as init image either');
+});
+
+test('adapter refMode on krea2 routes references to the style-reference encoder', () => {
+  const modelConfig = {
+    architecture: 'krea2', unetName: 'krea2_turbo.safetensors', clipName: 'qwen.safetensors',
+    vaeName: 'vae.safetensors', editLoraName: 'krea2_style_reference.safetensors',
+  };
+  const wf = generate.buildComfyWorkflow(
+    { referenceStrategy: { diffusion: { mode: 'adapter' } } },
+    { params: { ...modelConfig, positivePrompt: 'a knight' } },
+    { modelConfig, references: [{ filename: 'ref.png', subfolder: '' }] },
+  );
+  assert.ok(types(wf).includes('TextEncodeQwenImageEditPlus'));
 });
 
 test('adapter refMode on sd15 (capability enabled) builds the IPAdapter chain', () => {

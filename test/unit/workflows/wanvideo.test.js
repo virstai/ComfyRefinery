@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
-const { build, defaults } = require('../../../src/workflows/wanvideo');
+const { build, DEFAULT_NEGATIVE } = require('../../../src/workflows/wanvideo');
 
 const BASE = {
   unetName:       'wan_model.safetensors',
@@ -50,7 +50,7 @@ test('wanvideo: no LoadImage or WanImageToVideo without inputRef', () => {
   assert.ok(!types.includes('WanImageToVideo'), 'no WanImageToVideo without ref');
 });
 
-test('wanvideo I2V: uses WanImageToVideo with start_image for all model sizes', () => {
+test('wanvideo I2V: uses WanImageToVideo with start_image for 14B models', () => {
   const wf = build({ ...BASE, inputRef: REF, isI2V: true });
   const types = nodeTypes(wf);
   assert.ok(types.includes('LoadImage'),                'LoadImage present');
@@ -103,7 +103,7 @@ test('wanvideo: CLIPLoader uses clipName with type wan', () => {
   assert.equal(cl.inputs.type, 'wan');
 });
 
-test('wanvideo: ModelSamplingSD3 shift is 8.0', () => {
+test('wanvideo: ModelSamplingSD3 shift is 8.0 for a single model', () => {
   const wf = build(BASE);
   const mss = Object.values(wf).find(n => n.class_type === 'ModelSamplingSD3');
   assert.equal(mss.inputs.shift, 8.0);
@@ -171,4 +171,40 @@ test('wanvideo MoE: cascade add_noise flags correct', () => {
   assert.equal(first.inputs.return_with_leftover_noise,  'enable',  'first returns leftover noise');
   assert.equal(second.inputs.add_noise,                  'disable', 'second does not add noise');
   assert.equal(second.inputs.return_with_leftover_noise, 'disable', 'second does not return leftover noise');
+});
+
+const samplers = wf => Object.values(wf).filter(n => n.class_type === 'KSamplerAdvanced');
+const one = (wf, type) => Object.values(wf).find(n => n.class_type === type);
+
+test('wanvideo 5B: T2V and I2V both use the wan2.2 latent node, on a /32 grid', () => {
+  const m = { ...BASE, unetName: 'wan2.2_ti2v_5B_fp16.safetensors' };
+  for (const p of [{}, { inputRef: REF, isI2V: true }]) {
+    const wf = build({ ...m, ...p, width: 1280, height: 720 });
+    const latent = one(wf, 'Wan22ImageToVideoLatent');
+    assert.equal(latent.inputs.height, 704);
+    assert.equal(!!latent.inputs.start_image, !!p.isI2V);
+    assert.ok(!nodeTypes(wf).includes('EmptyHunyuanLatentVideo') && !nodeTypes(wf).includes('WanImageToVideo'));
+    assert.equal(one(wf, 'ModelSamplingSD3').inputs.shift, 8);
+  }
+});
+
+test('wanvideo 5B: recognised by its VAE when the UNet was renamed', () => {
+  assert.ok(one(build({ ...BASE, vaeName: 'wan2.2_vae.safetensors' }), 'Wan22ImageToVideoLatent'));
+  assert.ok(!one(build({ ...BASE, vaeName: 'wan_2.1_vae.safetensors' }), 'Wan22ImageToVideoLatent'));
+});
+
+test('wanvideo MoE: shift 5, CFG 3.5 and the official negative prompt by default', () => {
+  const wf = build({ ...BASE, unetName2: 'low.safetensors' });
+  assert.equal(one(wf, 'ModelSamplingSD3').inputs.shift, 5);
+  assert.deepEqual(samplers(wf).map(n => [n.inputs.steps, n.inputs.cfg]), [[20, 3.5], [20, 3.5]]);
+  assert.ok(Object.values(wf).some(n => n.class_type === 'CLIPTextEncode' && n.inputs.text === DEFAULT_NEGATIVE));
+});
+
+test('wanvideo MoE turbo: one LoRA per expert, 4 steps split 2/2, CFG 1', () => {
+  const wf = build({ ...BASE, unetName2: 'low.safetensors', guidance: 5, distilledLoraName: 'hi.safetensors', distilledLoraName2: 'lo.safetensors' });
+  const [hi, lo] = samplers(wf);
+  assert.deepEqual([hi.inputs.steps, hi.inputs.cfg, hi.inputs.end_at_step, lo.inputs.start_at_step], [4, 1, 2, 2]);
+  const loraOf = s => wf[wf[s.inputs.model[0]].inputs.model[0]].inputs.lora_name;
+  assert.deepEqual([loraOf(hi), loraOf(lo)], ['hi.safetensors', 'lo.safetensors']);
+  assert.throws(() => build({ ...BASE, unetName2: 'low.safetensors', distilledLoraName: 'hi.safetensors' }), /pair/);
 });

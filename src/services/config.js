@@ -33,7 +33,8 @@ const MODEL_LOADER_FIELDS = new Set([
   'id', 'label', 'architecture', 'checkpoint', 'unetName', 'unetName2', 'modelQuantization', 'vaePrecision', 'clipL', 't5xxl',
   'clipName', 'vaeName', 'vae', 'useRefiner', 'refinerCheckpoint',
   'adapterModel', 'clipVisionModel', 'adapterWeight', 'controlNetModel', 'tileControlNetModel', 'structuralControlNetModel', 'structuralControlNetPreprocessor',
-  'distilledLoraName', 'enableAudio',
+  'distilledLoraName', 'distilledLoraName2', 'enableAudio',
+  'upscaleModel', 'samplingMode',   // ltxvideo: spatial latent upscaler (two-stage) + distilled/full recipe
   'editLoraName', 'slg',   // MOSS-Image: edit LoRA for reference images, skip-layer guidance toggle
   'refUnetName', 'audioVaeName', 'refDistilledLoraName',
   'devices',   // per-component placement (ComfyUI-MultiGPU) — see workflows/lib/devicePlacement.js

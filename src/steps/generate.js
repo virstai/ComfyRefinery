@@ -110,7 +110,7 @@ function buildReviewMessages(userPrompt, prompt, architecture, previousIteration
 async function prepare(stepDef, ctx, previousIterations, onToken) {
   const { userPrompt, modelConfig, skillId, cfg } = ctx;
   const { architecture } = modelConfig;
-  const archDefaults = getDefaults(architecture);
+  const archDefaults = getDefaults(architecture, modelConfig);
   const skillSummary = cfg.skillRefinement !== false ? skills.getSummary(skillId) : null;
   const notesSummary = buildNotesSummary(modelConfig.notes);
   const modelContext = combineContext(skillSummary, notesSummary);
@@ -258,7 +258,7 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
       adapterParams = { ipAdapterImages: refs };
     } else if (arch === 'flux') {
       adapterParams = { reduxImages: refs };
-    } else if (arch === 'flux2' || arch === 'mossimage') {
+    } else if (arch === 'flux2' || arch === 'mossimage' || arch === 'krea2') {
       adapterParams = { referenceImages: refs };
     }
     // Unknown arch: falls through to txt2img
@@ -278,7 +278,7 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
         adapterParams = { ipAdapterImages: [ctx.chainedInputRef, ...(adapterParams.ipAdapterImages ?? [])] };
       } else if (arch === 'flux') {
         adapterParams = { reduxImages: [ctx.chainedInputRef, ...(adapterParams.reduxImages ?? [])] };
-      } else if (arch === 'flux2' || arch === 'mossimage') {
+      } else if (arch === 'flux2' || arch === 'mossimage' || arch === 'krea2') {
         adapterParams = { referenceImages: [ctx.chainedInputRef, ...(adapterParams.referenceImages ?? [])] };
       }
     } else if (csMode === 'tile' && archMeta[arch]?.capabilities?.tileControlNet) {
