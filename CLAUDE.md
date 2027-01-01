@@ -363,6 +363,10 @@ Notes have `auto: bool` and `enabled: bool`:
 {
   "llmBaseUrl":            "http://127.0.0.1:11434/v1",
   "llmApiKey":             "",
+  "llmUnloadEnabled":      true,  // unload models when work switches between LLM and ComfyUI (modelHandoff.js)
+  "llmUnloadUrl":          "",    // blank = detect llama-swap / Ollama / LM Studio; otherwise a custom request
+  "llmUnloadMethod":       "GET", // GET | POST
+  "llmUnloadBody":         "",    // optional JSON for POST; {model} → llmModel
   "comfyuiUrl":            "http://127.0.0.1:8188",
   "llmProvider":           "openai",
   "llmModel":              "gemma4:31b",
@@ -433,6 +437,7 @@ src/
     skills.js         — skill/notes read/write (data/skills/<workflowId>.json)
     skillRefresher.js — LLM-driven skill synthesis; locked notes preserved
     llm.js            — provider router
+    modelHandoff.js   — withLlm / withComfy: the two sides never run at once, and a switch unloads the side used last. llm.chat/chatStream and comfyui.generate/generateVideo already go through it; don't nest them. Failures are `warning` events, never errors
     nodeRequirements.js — PACKS registry + inspect(): per-arch node availability (built from each arch's base graph) and custom-pack status for the System page
     agent.js          — generic tool-calling agent loop (guidance injection, execute handlers, bounded rounds)
     comfyui.js        — ComfyUI HTTP + WebSocket client; preview frame handling
@@ -487,7 +492,7 @@ ui/src/
     ModelEditor.vue     — loader fields, data-driven from archMeta.fields
     WorkflowsPanel.vue  — workflow list + active selector
     WorkflowEditor.vue  — step builder: generate (with adapter picker, LoRA list, ControlNet) + upscale (model/hires)
-    SettingsPanel.vue   — global settings (llmBaseUrl, llmApiKey, comfyuiUrl, llmModel)
+    SettingsPanel.vue   — global settings (llmBaseUrl, llmApiKey, comfyuiUrl, llmModel, unload on switch)
     HistoryPanel.vue    — past sessions list
     SystemPanel.vue     — System page: ComfyUI/LLM/GPU status, arch availability, node packs, model-file arch tags
     LorasPanel.vue      — LoRA registry: scan, list, edit label/description/defaultWeight/triggerWords

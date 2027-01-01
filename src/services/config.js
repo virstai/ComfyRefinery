@@ -22,6 +22,12 @@ const GLOBAL_DEFAULTS = {
   reviewEnabled:          true,
   promptRefinement:       true,
   llmExtras:              true,
+  // Unload models when work switches between the LLM and ComfyUI (services/modelHandoff.js).
+  // A blank URL finds the server's own unload call (llama-swap, Ollama, LM Studio).
+  llmUnloadEnabled:       true,
+  llmUnloadUrl:           '',
+  llmUnloadMethod:        'GET',   // GET | POST
+  llmUnloadBody:          '',      // optional JSON for POST; "{model}" is replaced with llmModel
   fileArchTags:           {},  // "<kind>:<filename>" → [arch, ...]; filters model-file pickers (System page)
   models:                 {},
   workflows:              {},

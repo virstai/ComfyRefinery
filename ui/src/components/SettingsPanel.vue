@@ -26,6 +26,25 @@
         <option v-for="m in assets.llm" :key="m" :value="m">{{ m }}</option>
       </select>
     </label>
+    <label class="checkbox-label">
+      <input type="checkbox" v-model="form.llmUnloadEnabled"> Unload models when switching between the LLM and ComfyUI
+      <span class="hint"> — frees VRAM and RAM for whichever runs next. Turn off if they run on separate GPUs or machines: models then stay loaded, which is faster.</span>
+    </label>
+    <details v-if="form.llmUnloadEnabled" :open="!!form.llmUnloadUrl" style="margin:8px 0 0">
+      <summary class="hint" style="cursor:pointer">Custom unload call</summary>
+      <p class="hint" style="margin:6px 0 10px">llama-swap, Ollama and LM Studio work without this. For another server, enter the request that unloads its model. <code>{model}</code> is replaced with the model name.</p>
+      <div class="row">
+        <label style="flex:3">URL
+          <input type="url" v-model="form.llmUnloadUrl" placeholder="blank = automatic">
+        </label>
+        <label>Method
+          <select v-model="form.llmUnloadMethod"><option>GET</option><option>POST</option></select>
+        </label>
+      </div>
+      <label v-if="form.llmUnloadMethod === 'POST'">JSON body <span class="hint">(optional)</span>
+        <input v-model="form.llmUnloadBody" placeholder='{"model":"{model}"}'>
+      </label>
+    </details>
 
     <hr>
 
@@ -101,6 +120,10 @@ const form = reactive({
   reviewEnabled:         true,
   skillRefinement:       true,
   llmExtras:             true,
+  llmUnloadEnabled:      true,
+  llmUnloadUrl:          '',
+  llmUnloadMethod:       'GET',
+  llmUnloadBody:         '',
 });
 
 watch(() => props.config, cfg => {
@@ -116,6 +139,10 @@ watch(() => props.config, cfg => {
   form.reviewEnabled         = cfg.reviewEnabled         !== false;
   form.skillRefinement       = cfg.skillRefinement       !== false;
   form.llmExtras             = cfg.llmExtras             !== false;
+  form.llmUnloadEnabled      = cfg.llmUnloadEnabled      !== false;
+  form.llmUnloadUrl          = cfg.llmUnloadUrl          ?? '';
+  form.llmUnloadMethod       = cfg.llmUnloadMethod       ?? 'GET';
+  form.llmUnloadBody         = cfg.llmUnloadBody         ?? '';
 }, { immediate: true });
 
 async function save() {
@@ -132,6 +159,10 @@ async function save() {
     reviewEnabled:         form.reviewEnabled,
     skillRefinement:       form.skillRefinement,
     llmExtras:             form.llmExtras,
+    llmUnloadEnabled:      form.llmUnloadEnabled,
+    llmUnloadUrl:          form.llmUnloadUrl.trim(),
+    llmUnloadMethod:       form.llmUnloadMethod,
+    llmUnloadBody:         form.llmUnloadBody.trim(),
   });
   emit('saved');
 }

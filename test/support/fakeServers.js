@@ -132,6 +132,15 @@ function makeFakeComfyUI(opts = {}) {
       });
       return;
     }
+    if (req.method === 'POST' && req.url === '/free') {
+      httpServer.frees = (httpServer.frees ?? 0) + 1;
+      req.resume();
+      res.writeHead(200); return res.end();
+    }
+    if (req.url === '/system_stats') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ devices: [] }));
+    }
     if (req.url.startsWith('/history/')) {
       const pid = req.url.split('/').pop();
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -208,6 +217,15 @@ function makeVideoFakeComfyUI(opts = {}) {
         res.end(JSON.stringify({ name: 'uploaded.png', subfolder: '', type: 'input' }));
       });
       return;
+    }
+    if (req.method === 'POST' && req.url === '/free') {
+      httpServer.frees = (httpServer.frees ?? 0) + 1;
+      req.resume();
+      res.writeHead(200); return res.end();
+    }
+    if (req.url === '/system_stats') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ devices: [] }));
     }
     if (req.url.startsWith('/history/')) {
       const pid = req.url.split('/').pop();

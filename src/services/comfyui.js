@@ -3,6 +3,7 @@
 const { v4: uuidv4 } = require('uuid');
 const WebSocket = require('ws');
 const config = require('./config');
+const { withComfy } = require('./modelHandoff');
 const { usesMultiGpuNodes, PROBE_NODE } = require('../workflows/lib/devicePlacement');
 
 const baseUrl = () => config.load().comfyuiUrl;
@@ -12,7 +13,11 @@ const wsUrl   = () => baseUrl().replace(/^http/, 'ws');
 
 // opts.signal — AbortSignal; aborting rejects the wait with Error('Stopped')
 // so a killed pipeline never sits on a ComfyUI job that will not report back.
-async function generate(workflow, onProgress, onPreview, opts = {}) {
+function generate(workflow, onProgress, onPreview, opts = {}) {
+  return withComfy(config.load(), () => runImageJob(workflow, onProgress, onPreview, opts), opts.signal);
+}
+
+async function runImageJob(workflow, onProgress, onPreview, opts) {
   const clientId = uuidv4();
   const promptId = await queuePrompt(workflow, clientId);
   await waitForCompletion(promptId, clientId, onProgress, onPreview, opts.signal);
@@ -223,7 +228,11 @@ async function getOutputVideos(promptId) {
 // thrown on NaN audio samples) — ComfyUI keeps the outputs of nodes that
 // finished, so on an execution error we hand back whatever video was written
 // with the error as a warning rather than losing a half-hour take.
-async function generateVideo(workflow, onProgress, opts = {}) {
+function generateVideo(workflow, onProgress, opts = {}) {
+  return withComfy(config.load(), () => runVideoJob(workflow, onProgress, opts), opts.signal);
+}
+
+async function runVideoJob(workflow, onProgress, opts) {
   const clientId = uuidv4();
   const promptId = await queuePrompt(workflow, clientId);
   try {

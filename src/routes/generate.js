@@ -7,6 +7,7 @@ const { v4: uuidv4 }  = require('uuid');
 const config  = require('../services/config');
 const llm     = require('../services/llm');
 const comfyui = require('../services/comfyui');
+const modelHandoff = require('../services/modelHandoff');
 const skills  = require('../services/skills');
 const db      = require('../services/db');
 const { refreshSkill } = require('../services/skillRefresher');
@@ -407,6 +408,14 @@ async function runPipeline(session, pipelineDef, cfg, res, imageContext = [], op
   });
 
   let currentStep = startStep;
+  // Unload problems don't stop a run; show each one once.
+  const shownWarnings = new Set();
+  const onHandoffWarning = message => {
+    if (shownWarnings.has(message)) return;
+    shownWarnings.add(message);
+    emit(res, 'warning', { step: currentStep, iteration: session.steps[currentStep].iterations.length + 1, message });
+  };
+  modelHandoff.events.on('warning', onHandoffWarning);
   try {
     let overallAccepted = false;
 
@@ -485,6 +494,7 @@ async function runPipeline(session, pipelineDef, cfg, res, imageContext = [], op
       emit(res, 'error', { message: err.message });
     }
   } finally {
+    modelHandoff.events.off('warning', onHandoffWarning);
     activeKills.delete(session.id);
     db.saveSession(session);
     res.end();

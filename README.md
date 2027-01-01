@@ -245,6 +245,24 @@ to override the HTTP listen port.
 | LLM base URL | `http://127.0.0.1:11434/v1` | OpenAI-compatible endpoint; unused when all LLM features are off |
 | API key | *(blank)* | Leave blank for Ollama / local servers |
 | LLM model | *(blank)* | Model name as your server exposes it; must support vision if image review or vision guidance is enabled |
+| Unload models when switching | on | Frees VRAM and RAM each time work moves between the LLM and ComfyUI, see below |
+
+### Sharing a GPU between the LLM and ComfyUI
+
+Both servers keep their models loaded after a request. With **Unload models when switching between the LLM
+and ComfyUI** on, ComfyRefinery:
+
+- asks the LLM server to unload its model before a ComfyUI job, and ComfyUI to free its models before an LLM call;
+- does so only when the work changes sides, so several jobs in a row load their models once;
+- lets running work on the other side finish first;
+- shows a warning and carries on if an unload fails.
+
+llama-swap, Ollama and LM Studio are recognised automatically, and only the configured LLM model is unloaded.
+For another server, set its unload request under **Custom unload call**; without one, only ComfyUI is freed.
+Nothing is unloaded when the LLM is a hosted API.
+
+Models reload after every switch, which takes time. Turn the setting off when the LLM and ComfyUI run on
+separate GPUs or machines.
 
 ### Review
 
