@@ -20,7 +20,7 @@ const PACKS = [
     id: 'controlnet_aux', label: 'comfyui_controlnet_aux', url: 'https://github.com/Fannovel16/comfyui_controlnet_aux',
     nodes: ['DWPreprocessor', 'MiDaS-DepthMapPreprocessor', 'HEDPreprocessor', 'LineArtPreprocessor', 'AnimeLineArtPreprocessor', 'CannyEdgePreprocessor', 'ScribblePreprocessor'],
     features: [
-      { archs: ['anima', 'zimage'], feature: 'Pose ControlNet pre-pass (DWPose skeleton extraction)' },
+      { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'Pose ControlNet pre-pass (DWPose skeleton extraction)' },
       { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'Structural ControlNet mode (depth / soft-edge / lineart / scribble / canny / pose preprocessors)' },
     ],
   },

@@ -171,7 +171,7 @@ graph; ComfyRefinery uses its own LLM prompt writer instead (same system-prompt 
   tight, place the encoder on a second GPU or the CPU via device placement.
 - **Edit mode needs more sampling memory than txt2img.** The references are extra image tokens in
   every DiT step (a 1 MP reference roughly doubles the sequence), so the KSampler can run out of
-  VRAM where plain txt2img at the same size does not. Free VRAM (for example with the LLM unload
-  setting) or lower the step size for edits; the official template notes 0.26 MP (a 512 px long
+  VRAM where plain txt2img at the same size does not. Free VRAM (for example by unloading the LLM
+  first) or lower the step size for edits; the official template notes 0.26 MP (a 512 px long
   edge) still edits but starts re-framing the subject.
 - **Requires ComfyUI ≥ 0.42** (System page flags the arch as unavailable on older cores).

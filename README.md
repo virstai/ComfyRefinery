@@ -19,8 +19,9 @@ as a pure ComfyUI frontend with structured workflows — no LLM server required.
 
 ## Prerequisites
 
-- **Node.js** 18+
-- **ComfyUI** running with at least one model loaded
+- **Node.js** 22.19 or newer
+- **ComfyUI** running, with the files for at least one model installed. Use a recent version: this release
+  was checked against ComfyUI 0.50, and older ones may lack nodes that some architectures need
 - **An OpenAI-compatible LLM** with vision support *(optional)* — Ollama (`gemma4:31b`,
   `llava:13b`), LM Studio, OpenAI, vLLM, or any server that speaks
   `/v1/chat/completions`. Required only when one or more LLM features are enabled.
@@ -38,6 +39,7 @@ what you need for the archs you actually use.
 | **ComfyUI_IPAdapter_plus** | [cubiq/ComfyUI_IPAdapter_plus](https://github.com/cubiq/ComfyUI_IPAdapter_plus) | Adapter reference mode (IPAdapter) | SD 1.5, SDXL |
 | **comfyui_controlnet_aux** | [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) | Pose ControlNet (DWPose skeleton extractor) and structural ControlNet preprocessors (MiDaS depth, HED, lineart, scribble, canny, pose) | SD 1.5, SDXL, Anima, Z-Image |
 | **ComfyUI-Anima_IP-Adapter** | [LuciferTC9527/ComfyUI-Anima_IP-Adapter](https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter) | Adapter reference mode on Anima | Anima |
+| **ComfyUI-MultiGPU** | [pollockjj/ComfyUI-MultiGPU](https://github.com/pollockjj/ComfyUI-MultiGPU) | Device placement: load text encoders or VAEs on another GPU or the CPU (model settings) | All |
 
 Every architecture generates on ComfyUI's built-in nodes alone; the packs above are only for the
 optional features listed.
@@ -56,6 +58,7 @@ categories:
 | **HunyuanVideo CLIP Vision** | `sigclip_vision_patch14_384.safetensors` (1.5) or `llava_llama3_vision.safetensors` (1.0) | `models/clip_vision/` | Image-to-video conditioning on HunyuanVideo |
 | **Z-Image Fun ControlNet Union** | `Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors` (Turbo) or `Z-Image-Fun-Controlnet-Union-2.1-lite.safetensors` (Base) | `models/model_patches/` | Pose and structural ControlNet on Z-Image — see [docs/arch/zimage.md](docs/arch/zimage.md) |
 | **Krea 2 style reference LoRA** | `krea2_style_reference.safetensors` | `models/loras/` | Adapter reference mode on Krea 2 — from [Comfy-Org/Krea-2](https://huggingface.co/Comfy-Org/Krea-2/tree/main/loras) |
+| **MOSS-Image edit LoRA** | `moss_image_edit_lora_rank_64_bf16.safetensors` | `models/loras/` | Adapter reference mode on MOSS-Image — see [docs/arch/mossimage.md](docs/arch/mossimage.md) |
 | **LTX-2.3 spatial upscaler** | `ltx-2.3-spatial-upscaler-x2-1.1.safetensors` | `models/latent_upscale_models/` | Two-stage sampling on LTX-Video — see [docs/arch/ltxvideo.md](docs/arch/ltxvideo.md) |
 
 See each architecture's guide in [`docs/arch/`](docs/arch/) for exact filenames, download
@@ -126,10 +129,17 @@ Open **Models** (⊞) and click **Add model**:
    | CLIP / text encoder | `models/clip/` or `models/text_encoders/` |
    | IP-Adapter | `models/ipadapter/` |
    | CLIP Vision | `models/clip_vision/` |
-   | ControlNet model (pose or tile) | `models/controlnet/` |
+   | ControlNet model (SD 1.5, SDXL) | `models/controlnet/` |
+   | ControlNet model (Anima, Z-Image) | `models/model_patches/` |
+   | LoRA | `models/loras/` |
+   | Redux style model (Flux.1) | `models/style_models/` |
    | Upscale model | `models/upscale_models/` |
+   | Spatial upscaler (LTX-Video) | `models/latent_upscale_models/` |
 
 3. Give the model a label and save.
+
+The **System** page shows which architectures your ComfyUI can run and which optional node packs are
+installed. Check it first if a model fails to start.
 
 ### Step 3 — Add a Workflow
 
