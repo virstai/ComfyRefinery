@@ -17,6 +17,7 @@ It follows both booru tags and plain sentences. Native ComfyUI nodes only for ge
 
 - **Model, text encoder, VAE** — [circlestone-labs/Anima](https://huggingface.co/circlestone-labs/Anima/tree/main/split_files)
 - **ControlNet-LLLite weights** — [Comfy-Org/Anima-LLLite](https://huggingface.co/Comfy-Org/Anima-LLLite/tree/main/model_patches) (pose, depth, lineart, scribble, any-test-like)
+- **3D pose and regional LLLite weights** — [toyxyz/Anima_ControlNet-LLLite](https://huggingface.co/toyxyz/Anima_ControlNet-LLLite)
 - **IP-Adapter weights** — [LuciferTC/Anima-IP-Adapter](https://huggingface.co/LuciferTC/Anima-IP-Adapter)
 
 ## Recommended settings
@@ -76,10 +77,33 @@ Controls the layout with a map taken from an image: the previous step's output, 
 | `anima-lllite-scribble-1` | Scribble |
 | `anima-lllite-any-test-like-v2` | Lineart anime, Scribble, or None (grayscale image) |
 | `anima-lllite-pose-1` | Pose — takes the pose from your image instead of a draft |
-| Weights that take a prepared map (3D pose, regional colours) | None |
+| `anima_3dpose_6200`, `anima_3dpose_outline_7000`, `anima_regional_4335` | None — see below |
 
 Pose and structural control can be active in the same step. Inpainting weights need a mask, which
 ComfyRefinery doesn't provide.
+
+### 3D pose and regional maps
+
+These weights follow a map you prepare yourself instead of one extracted from an image:
+
+| Weights | Map | Strength | End at step % |
+|---|---|---|---|
+| `anima_3dpose_6200` | shaded 3D body on black | 1.0 | 1.0 |
+| `anima_3dpose_outline_7000` | the same with coloured outlines, for overlapping bodies | 1.0 | 1.0 |
+| `anima_regional_4335` | one flat colour per subject or object, black for the rest | 1.0 | 1.0 for strict shapes, 0.3 for loose placement |
+
+1. Make the map. [ComfyUI_toyxyz_test_nodes](https://github.com/toyxyz/ComfyUI_toyxyz_test_nodes) has a **3D Pose
+   Editor** and a **Region painter** for this; save their image output. The pack is only needed to make maps, and
+   any drawing or 3D program works too.
+2. In the model editor, select the weights under **Structural ControlNet** and set the preprocessor to **None**
+3. In the workflow step, set **Image inputs** to `Structural ControlNet` and enter the values above (the defaults,
+   0.9 and 0.65, are meant for extracted maps)
+4. Upload the map as the first reference, with the same aspect ratio as the output. Leave vision guidance off, so
+   the LLM doesn't describe the map in the prompt.
+
+The weights are trained on Anima Base 1.0 and carry its non-commercial license. A step takes one map, so pose and
+regional weights can't be combined yet. Colours only mark areas: they don't tie a prompt to a region, so describe
+positions in the prompt ("a knight on the left, a fox on the right").
 
 ## Reference adapter (IP-Adapter)
 
