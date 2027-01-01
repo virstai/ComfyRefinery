@@ -98,8 +98,8 @@ These weights follow a map you prepare yourself instead of one extracted from an
 2. In the model editor, select the weights under **Structural ControlNet** and set the preprocessor to **None**
 3. In the workflow step, set **Image inputs** to `Structural ControlNet` and enter the values above (the defaults,
    0.9 and 0.65, are meant for extracted maps)
-4. Upload the map as the first reference, with the same aspect ratio as the output. Leave vision guidance off, so
-   the LLM doesn't describe the map in the prompt.
+4. Upload the map as the first reference, with the same aspect ratio as the output. Leave **Pass
+   references to LLM** unticked, so the LLM doesn't describe the map in the prompt.
 
 The weights are trained on Anima Base 1.0 and carry its non-commercial license. A step takes one map, so pose and
 regional weights can't be combined yet. Colours only mark areas: they don't tie a prompt to a region, so describe
