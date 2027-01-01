@@ -18,6 +18,7 @@ const POLL_MS         = 250;
 const REQUEST_MS      = 30_000;
 const SETTLE_MS       = 15_000;
 const PROBE_MS        = 3_000;
+const SLOW_UNLOAD_MS  = 180_000; // Unsloth answers only once a large model is gone
 const UNKNOWN_TTL_MS  = 5 * 60_000;
 const COMFY_IDLE_BYTES = 512 * 1024 * 1024; // what ComfyUI may still hold once its models are gone
 
@@ -35,8 +36,17 @@ async function request(url, { method = 'GET', body, headers = {}, timeoutMs = RE
     ...(body != null ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}${reason(await res.text().catch(() => ''))}`);
   return res;
+}
+
+// The server's own explanation, when its error body has one.
+function reason(text) {
+  let data;
+  try { data = JSON.parse(text); } catch { return ''; }
+  const found = [data?.detail, data?.detail?.message, data?.detail?.error?.message, data?.error?.message, data?.error, data?.message]
+    .find(v => typeof v === 'string' && v.trim());
+  return found ? `: ${found.trim().slice(0, 300)}` : '';
 }
 
 // Polls until `done` returns true; false on timeout.
@@ -92,6 +102,29 @@ const SERVERS = [
       }
     },
   },
+  {
+    // The probe is a route that "inference only" keys may call too; unloading needs a full-access key.
+    name: 'Unsloth', probe: '/api/inference/loaded-models', matches: d => Array.isArray(d?.data),
+    async unload(root, cfg) {
+      const headers = auth(cfg);
+      const get     = async path => (await request(root + path, { headers })).json();
+      // Off by default, and then an unloaded model stays gone: the next LLM call would fail.
+      const settings = await get('/api/settings/openai-auto-switch').catch(() => null);
+      if (settings?.enabled === false) {
+        throw new Error('turn on "Switch model by request" in Unsloth (Settings > API) so it can load the model again; until then it stays loaded');
+      }
+      const loaded = async () => (await get('/api/inference/loaded-models')).data.map(m => m.id).sort().join('\n');
+      const before = await loaded();
+      if (!before) return;
+      const res = await request(`${root}/api/inference/unload`, {
+        method: 'POST', body: { model_path: cfg.llmModel }, headers, timeoutMs: SLOW_UNLOAD_MS,
+      });
+      // A slow unload has already answered 200 when it fails, and a name that matches nothing is a 200 too.
+      const late = (await res.json().catch(() => null))?._deferred_error;
+      if (late) throw new Error(`HTTP ${late.status_code}${reason(JSON.stringify(late))}`);
+      if (await loaded() === before) throw new Error(`Unsloth still has its model loaded; check that "${cfg.llmModel}" is the name it lists`);
+    },
+  },
 ];
 
 const detected = new Map(); // server root → { server, at }
@@ -111,6 +144,11 @@ async function detectServer(cfg) {
   return server;
 }
 
+// The API key goes along only to the LLM server itself.
+function customAuth(url, cfg) {
+  try { return new URL(url).origin === new URL(cfg.llmBaseUrl).origin ? auth(cfg) : {}; } catch { return {}; }
+}
+
 async function unloadLlm(cfg) {
   const url = (cfg.llmUnloadUrl ?? '').trim();
   try {
@@ -118,7 +156,7 @@ async function unloadLlm(cfg) {
       const method = String(cfg.llmUnloadMethod ?? 'GET').toUpperCase() === 'POST' ? 'POST' : 'GET';
       const fill   = s => s.replace(/\{model\}/g, cfg.llmModel ?? '');
       const body   = method === 'POST' ? fill((cfg.llmUnloadBody ?? '').trim()) || undefined : undefined;
-      await request(fill(url), { method, body });
+      await request(fill(url), { method, body, headers: customAuth(fill(url), cfg) });
     } else {
       await (await detectServer(cfg))?.unload(serverRoot(cfg), cfg);
     }

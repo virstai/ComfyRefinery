@@ -21,8 +21,9 @@ async function serve(name, routes) {
       const key = `${req.method} ${req.url}`;
       if (!(key in routes)) { res.writeHead(404); return res.end('{}'); }
       if (req.method === 'POST') log.push(`${name} ${req.url}${raw ? ` ${raw}` : ''}`);
-      const r = routes[key];
-      res.end(JSON.stringify(typeof r === 'function' ? r(raw) : r));
+      const r = typeof routes[key] === 'function' ? routes[key](raw, req) : routes[key];
+      if (r?.httpStatus) res.writeHead(r.httpStatus);
+      res.end(JSON.stringify(r?.httpStatus ? r.body : r));
     });
   });
   servers.push(server);
@@ -120,6 +121,70 @@ test('custom call replaces detection and fills in {model}', async () => {
   await handoff.withLlm(cfg, job('prompt'));
   await handoff.withComfy(cfg, job('image'));
   assert.deepEqual(log.slice(2), ['llm /drop {"id":"my:model"}', 'image']);
+});
+
+// Unsloth: key-protected routes, a model that reloads on the next LLM call only if switching is on.
+async function unsloth({ enabled = true, key = 'full', ids = ['my:model'], answer } = {}) {
+  const state = { ids: [...ids] };
+  const full  = fn => (raw, req) => req.headers.authorization === 'Bearer full' ? fn(raw, req)
+    : { httpStatus: 403, body: { detail: 'This API key is inference only' } };
+  const url = await serve('llm', {
+    'GET /api/inference/loaded-models': () => ({ object: 'list', data: state.ids.map(id => ({ id, loaded: true })) }),
+    'GET /api/settings/openai-auto-switch': full(() => ({ enabled })),
+    'POST /api/inference/unload': full((raw, req) => {
+      assert.equal(req.headers['content-type'], 'application/json');
+      if (answer) return answer;
+      state.ids = state.ids.filter(id => id !== JSON.parse(raw).model_path);
+      return { status: 'unloaded' };
+    }),
+  });
+  const warnings = [];
+  handoff.events.on('warning', m => warnings.push(m));
+  const cfg = await config(url, { llmApiKey: key });
+  await handoff.withLlm(cfg, job('prompt'));
+  await handoff.withComfy(cfg, job('image'));
+  return { log: log.slice(2), warnings };
+}
+const UNLOAD = 'llm /api/inference/unload {"model_path":"my:model"}';
+
+test('Unsloth: unloads the configured model with the API key', async () => {
+  assert.deepEqual(await unsloth({ ids: ['my:model', 'other'] }), { log: [UNLOAD, 'image'], warnings: [] });
+});
+
+test('Unsloth: keeps the model when it could not be loaded again', async () => {
+  const r = await unsloth({ enabled: false });
+  assert.deepEqual(r.log, ['image']);
+  assert.match(r.warnings[0], /Switch model by request/);
+});
+
+test('Unsloth: nothing loaded, nothing to unload', async () => {
+  assert.deepEqual(await unsloth({ ids: [] }), { log: ['image'], warnings: [] });
+});
+
+for (const [name, opts, expected] of [
+  ['an inference-only key', { key: 'limited' }, /HTTP 403: This API key is inference only/],
+  ['a name that matches nothing', { ids: ['another'] }, /still has its model loaded.*my:model/],
+  ['a refusal', { answer: { httpStatus: 409, body: { detail: { message: 'a chat is still running' } } } }, /HTTP 409: a chat is still running/],
+  ['a failure after the 200', { answer: { _deferred_error: { status_code: 500, detail: 'did not stop' } } }, /HTTP 500: did not stop/],
+]) {
+  test(`Unsloth: warns about ${name} and carries on`, async () => {
+    const r = await unsloth(opts);
+    assert.deepEqual(r.log, [UNLOAD, 'image']);
+    assert.equal(r.warnings.length, 1);
+    assert.match(r.warnings[0], expected);
+  });
+}
+
+test('custom call sends the API key to the LLM server only', async () => {
+  const seen = [];
+  const drop = { 'POST /drop': (raw, req) => { seen.push(req.headers.authorization); return {}; } };
+  const [llm, elsewhere] = [await serve('llm', drop), await serve('other', drop)];
+  for (const target of [llm, elsewhere]) {
+    const cfg = await config(llm, { llmApiKey: 'k', llmUnloadUrl: `${target}/drop`, llmUnloadMethod: 'POST' });
+    await handoff.withLlm(cfg, job('prompt'));
+    await handoff.withComfy(cfg, job('image'));
+  }
+  assert.deepEqual(seen, ['Bearer k', undefined]);
 });
 
 test('a failed unload is a warning, an unknown server is not', async () => {

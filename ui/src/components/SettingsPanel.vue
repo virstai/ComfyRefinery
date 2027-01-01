@@ -30,9 +30,10 @@
       <input type="checkbox" v-model="form.llmUnloadEnabled"> Unload models when switching between the LLM and ComfyUI
       <span class="hint"> — frees VRAM and RAM for whichever runs next. Turn off if they run on separate GPUs or machines: models then stay loaded, which is faster.</span>
     </label>
+    <p v-if="form.llmUnloadEnabled" class="hint" style="margin:4px 0 0">Unsloth: turn on <strong>Switch model by request</strong> in its API settings and use a full-access API key.</p>
     <details v-if="form.llmUnloadEnabled" :open="!!form.llmUnloadUrl" style="margin:8px 0 0">
       <summary class="hint" style="cursor:pointer">Custom unload call</summary>
-      <p class="hint" style="margin:6px 0 10px">llama-swap, Ollama and LM Studio work without this. For another server, enter the request that unloads its model. <code>{model}</code> is replaced with the model name.</p>
+      <p class="hint" style="margin:6px 0 10px">llama-swap, Ollama, LM Studio and Unsloth work without this. For another server, enter the request that unloads its model. <code>{model}</code> is replaced with the model name. The API key above is sent along when the URL is on the LLM server.</p>
       <div class="row">
         <label style="flex:3">URL
           <input type="url" v-model="form.llmUnloadUrl" placeholder="blank = automatic">

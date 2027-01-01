@@ -297,9 +297,16 @@ and ComfyUI** on, ComfyRefinery:
 - lets running work on the other side finish first;
 - shows a warning and carries on if an unload fails.
 
-llama-swap, Ollama and LM Studio are recognised automatically, and only the configured LLM model is unloaded.
+llama-swap, Ollama, LM Studio and Unsloth are recognised automatically, and only the configured LLM model is unloaded.
 For another server, set its unload request under **Custom unload call**; without one, only ComfyUI is freed.
+The API key is sent with a custom call when its URL is on the LLM server.
 Nothing is unloaded when the LLM is a hosted API.
+
+**Unsloth** needs two things:
+
+- **Switch model by request** turned on in its API settings (it is off by default). Otherwise Unsloth does not
+  load the model again after an unload, so ComfyRefinery leaves it loaded and shows a warning.
+- an API key with full access. An *inference only* key can chat but not unload.
 
 Models reload after every switch, which takes time. Turn the setting off when the LLM and ComfyUI run on
 separate GPUs or machines.

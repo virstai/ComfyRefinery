@@ -23,7 +23,7 @@ const GLOBAL_DEFAULTS = {
   promptRefinement:       true,
   llmExtras:              true,
   // Unload models when work switches between the LLM and ComfyUI (services/modelHandoff.js).
-  // A blank URL finds the server's own unload call (llama-swap, Ollama, LM Studio).
+  // A blank URL finds the server's own unload call (llama-swap, Ollama, LM Studio, Unsloth).
   llmUnloadEnabled:       true,
   llmUnloadUrl:           '',
   llmUnloadMethod:        'GET',   // GET | POST

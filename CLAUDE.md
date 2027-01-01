@@ -372,7 +372,7 @@ Notes have `auto: bool` and `enabled: bool`:
   "llmBaseUrl":            "http://127.0.0.1:11434/v1",
   "llmApiKey":             "",
   "llmUnloadEnabled":      true,  // unload models when work switches between LLM and ComfyUI (modelHandoff.js)
-  "llmUnloadUrl":          "",    // blank = detect llama-swap / Ollama / LM Studio; otherwise a custom request
+  "llmUnloadUrl":          "",    // blank = detect llama-swap / Ollama / LM Studio / Unsloth; otherwise a custom request
   "llmUnloadMethod":       "GET", // GET | POST
   "llmUnloadBody":         "",    // optional JSON for POST; {model} → llmModel
   "comfyuiUrl":            "http://127.0.0.1:8188",
