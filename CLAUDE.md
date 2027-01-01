@@ -145,7 +145,9 @@ Generate step LoRA / ControlNet fields:
 - `mode: "init-image"` — refs[0] as init image at `denoise`
 - `mode: "adapter"` — IPAdapter (sd15/sdxl), Redux (flux), native ReferenceLatent (flux2), or a reference LoRA (krea2, mossimage)
 
-The WorkflowEditor exposes both as a single **Image inputs** mode dropdown — the same modes apply to chain and refs since they're consumed identically.
+`pictureSource` (steps after the first) — `"previous"` (default: the chain feeds the step, refs are not drawn from), `"reference"` (refs[0] takes the chained image's place, so `chainStrategy` applies to it; no refs → previous + warning) or `"both"` (adapter only, its default; not on archs with `singleAdapterImage`). All rules live in `src/lib/picture.js`; `ui/src/picture.js` and `pictureOptions/pictureSource` in WorkflowEditor mirror them. A hand-written step whose references use another mode than the chain keeps both as separate inputs.
+
+The WorkflowEditor exposes both strategies as a single **Image inputs** mode dropdown plus **Picture to use**. In the run view the choice and its denoise/strength can be changed per session: `PUT /sessions/:id/steps/:index/picture` stores `session.steps[i].picture = { source?, amount? }`, `sessionPipeline` lays it over the workflow step, `step` events and `GET /sessions/:id` (`pictureView`) carry what the UI shows, and each iteration records `pictureUsed`.
 
 Back-compat: old `{ none, one, many }` format is read transparently.
 
@@ -208,7 +210,7 @@ All events carry `step` (0-indexed). Full event list:
 | Event | Payload | Notes |
 |---|---|---|
 | `session` | `{ id, prompt, resume? }` | First event; client sets sessionId |
-| `step` | `{ index, type, label, total, steering? }` | Start of each pipeline step; `steering` = the session step's current notes (video steps, also on replay) |
+| `step` | `{ index, type, label, total, steering?, picture? }` | Start of each pipeline step; `steering` = the session step's current notes (video steps, also on replay) |
 | `phase` | `{ step, phase, iteration }` | `prompt_building`, `posing`, `generating`, `reviewing` |
 | `token` | `{ step, iteration, phase, token }` | LLM streaming token |
 | `prompt` | `{ step, iteration, prompt }` | Final built prompt |
@@ -485,6 +487,7 @@ src/
   lib/
     parsers.js        — parsePromptResponse, parseReview, REVIEW_FORMAT, stripThinking (drops <think> blocks)
     loraMeta.js       — auto-detect LoRA architecture from ComfyUI /view_metadata response
+    picture.js        — which picture a generate step works from (previous / reference / both) and its strength
     png.js            — dependency-free PNG pixel inspector (blank-skeleton detection)
     imageSize.js      — dependency-free PNG/JPEG/WebP dimension reader + fitToBudget (video I2V aspect-ratio follow)
     loraTools.js      — lora catalog helpers + agent tool factories (add_lora, request_pose) with per-tool guidance
@@ -492,6 +495,7 @@ ui/src/
   stores/
     config.js         — configState, loadConfig, saveConfig, model/workflow CRUD
     generate.js       — genState, handleEvent (incl. stopped), SSE stream helpers, killGeneration, rerunFrom, selectIteration, addVideoStep
+  picture.js            — wording for picture sources
   timing.js             — adds up and formats iteration timings
   App.vue               — view switch + hash routing (#/<view>, #/generate/<sessionId>) so a refresh restores the page and loaded session
   components/
@@ -500,7 +504,7 @@ ui/src/
     GenerateSection.vue — prompt input + reference drop zone; restores refs on session load; seed field; Continue button
     RefGrid.vue         — presentational reference image grid + drop zone shell
     RefImage.vue        — single reference image tile (thumbnail + remove button)
-    RunSection.vue      — step group renderer; type-badged headers; per-step Redo / From-here buttons; step and total times
+    RunSection.vue      — step group renderer; type-badged headers; per-step Redo / From-here buttons; step and total times; per-step picture choice
     IterationCard.vue   — iteration/take thumbnail (image or video); Output badge on the effective variant
     DetailPane.vue      — iteration detail + human review + refuse + variant nav/selection
     ModelsPanel.vue     — model building-blocks list

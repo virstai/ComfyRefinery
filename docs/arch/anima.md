@@ -88,7 +88,8 @@ The preprocessor turns your picture into the kind of map the weights understand,
 Each preprocessor downloads its own model the first time it is used.
 
 **Which picture is used:** in the first step, the first reference image you upload. In a later step, the previous
-step's result, even if you uploaded something.
+step's result, unless you set **Picture to use** to `Uploaded reference` (in the workflow step, or in the run view
+for one session).
 
 **Settings in the step:**
 
@@ -152,6 +153,6 @@ Pose and Structural can be active in the same step.
 2. In the model editor, select them in the **Adapter model** dropdown
 3. In a workflow step, under **Image inputs**, set **Mode** to `Adapter`
 
-The SigLIP2 vision encoder downloads on first use. Only the first image is used (the previous step's output
-when there is one). Weight defaults to 1.0; lower it (0.5–0.8) if the reference overrides the prompt.
+The SigLIP2 vision encoder downloads on first use. Only one image is used: your first reference, or in a later step
+the previous step's result unless **Picture to use** says otherwise. Weight defaults to 1.0; lower it (0.5–0.8) if the reference overrides the prompt.
 

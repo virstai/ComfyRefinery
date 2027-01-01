@@ -128,6 +128,12 @@
             </div>
           </div>
 
+          <!-- Picture it was made from -->
+          <div v-if="displayed.iteration.pictureUsed" class="detail-field">
+            <label>Made from</label>
+            <div class="val">{{ pictureUsedText(displayed.iteration.pictureUsed) }}</div>
+          </div>
+
           <!-- Time -->
           <div v-if="displayed.iteration.timings" class="detail-field">
             <label>Time</label>
@@ -239,6 +245,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { genState, submitHumanReview, refuseAccepted, selectIteration, rerunFrom, addVideoStep } from '../stores/generate.js';
 import { timingRows } from '../timing.js';
+import { pictureUsedText } from '../picture.js';
 import { configState } from '../stores/config.js';
 
 const props = defineProps({

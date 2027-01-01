@@ -74,15 +74,20 @@
           <div class="row" style="margin-top:4px">
             <label>Mode
               <select v-model="step.imageMode">
-                <option value="txt2img">Ignore</option>
+                <option value="txt2img">Ignore (prompt only)</option>
                 <option value="init-image">Init-image (img2img)</option>
                 <option v-if="archCap(si, 'adapter')" value="adapter">Adapter</option>
                 <option v-if="archCap(si, 'tileControlNet')" value="tile">Tile ControlNet</option>
                 <option v-if="archCap(si, 'structuralControlNet')" value="structural">Structural ControlNet</option>
               </select>
             </label>
-<label v-if="step.imageMode === 'init-image'">Denoise
-              <input type="number" v-model.number="step.imageDenoise" min="0.01" max="1" step="0.05" placeholder="0.6">
+            <label v-if="si > 0 && step.imageMode !== 'txt2img'">Picture to use
+              <select :value="pictureSource(si)" @change="step.pictureSource = $event.target.value">
+                <option v-for="o in pictureOptions(si)" :key="o" :value="o">{{ SOURCE_LABELS[o] }}</option>
+              </select>
+            </label>
+            <label v-if="step.imageMode === 'init-image'">Denoise
+              <input type="number" v-model.number="step.imageDenoise" min="0.01" max="1" step="0.05" :placeholder="si > 0 ? '0.5' : '0.6'">
             </label>
             <label v-if="step.imageMode === 'tile' || step.imageMode === 'structural'">Strength
               <input type="number" v-model.number="step.imageStrength" min="0" max="2" step="0.05" :placeholder="step.imageMode === 'structural' ? '0.9' : '0.5'">
@@ -95,12 +100,12 @@
             </label>
           </div>
           <p v-if="step.imageMode === 'structural'" class="hint">
-            Copies the layout of {{ si > 0 ? "the previous step's result (or the first reference image if there is none)" : 'the first reference image you upload' }}; the prompt decides what is drawn. The weights and preprocessor are set on the model (Models panel). Strength: how firmly the layout is held. End at: the part of the steps it stays active for, so 0.65 lets go after 65% and leaves more freedom in faces and details.
+            Copies the layout of the picture; the prompt decides what is drawn. The weights and preprocessor are set on the model (Models panel). Strength: how firmly the layout is held. End at: the part of the steps it stays active for, so 0.65 lets go after 65% and leaves more freedom in faces and details.
           </p>
           <p v-if="imageModeMissingModel(si)" class="hint" style="color:var(--warning, #d97706)">
             This model has no {{ imageModeMissingModel(si) }} weights selected, so the picture will be ignored. Select them in the Models panel.
           </p>
-          <p v-if="step.imageMode !== 'structural' && si > 0" class="hint">Applies to the previous step's output and user-uploaded references. If both are present, the previous step's output takes priority.</p>
+          <p class="hint" :style="si > 0 && step.imageMode === 'txt2img' ? 'color:var(--warning, #d97706)' : ''">{{ pictureHint(si) }}</p>
         </div>
 
         <!-- LoRAs -->
@@ -333,6 +338,7 @@
 
 <script setup>
 import { reactive, computed, watch, ref, onMounted } from 'vue';
+import { SOURCE_LABELS } from '../picture.js';
 import { saveWorkflow, deleteWorkflow, loadLoras } from '../stores/config.js';
 
 const props = defineProps({
@@ -368,7 +374,7 @@ function blankGenerateStep() {
     modelId: '', width: '', height: '', steps: '', cfgScale: '', guidance: '',
     sampler: '', scheduler: '', negativePrompt: '', refinerSwitchAt: '',
     maxIterations: '', humanReview: false, gracePeriod: '',
-    imageMode: 'txt2img', imageDenoise: '', imageStrength: '', imageEndPercent: '',
+    imageMode: 'txt2img', pictureSource: '', imageDenoise: '', imageStrength: '', imageEndPercent: '',
     visionNotes: false,
     loras: [], llmLoras: false,
     poseMode: 'off', cnStrength: 1.0,
@@ -470,10 +476,12 @@ function stepFromDef(s) {
     negativePrompt: s.params?.negativePrompt ?? '',
     refinerSwitchAt: s.params?.refinerSwitchAt ?? '',
     imageMode:         chainMode ?? fallbackMode,
-    imageDenoise:      s.chainStrategy?.denoise
-                       ?? s.referenceStrategy?.diffusion?.denoise
-                       ?? s.referenceStrategy?.diffusion?.one?.denoise  // back-compat
-                       ?? s.referenceStrategy?.diffusion?.many?.denoise // back-compat
+    pictureSource:     s.pictureSource ?? '',
+    // A later step runs on its chain settings; the references' denoise is only a copy.
+    imageDenoise:      (s.chainStrategy ? s.chainStrategy.denoise
+                       : s.referenceStrategy?.diffusion?.denoise
+                       ?? s.referenceStrategy?.diffusion?.one?.denoise   // back-compat
+                       ?? s.referenceStrategy?.diffusion?.many?.denoise) // back-compat
                        ?? '',
     imageStrength:     s.chainStrategy?.tileStrength ?? s.chainStrategy?.strength ?? s.controlNet?.tile?.strength ?? structRef?.strength ?? '',
     imageEndPercent:   s.chainStrategy?.endPercent ?? structRef?.endPercent ?? '',
@@ -534,6 +542,31 @@ function videoStepsPlaceholder(si) {
     if (m.architecture === 'ltxvideo' && m.samplingMode !== 'full') return '8 (distilled)';
   }
   return archDefault(si, 'steps');
+}
+
+// Which picture a later step works from: the previous result unless chosen otherwise.
+// Adapter takes both, where it can read more than one (same rules as src/lib/picture.js).
+function pictureOptions(si) {
+  const both = form.steps[si].imageMode === 'adapter' && !props.archMeta[stepArch(si)]?.singleAdapterImage;
+  return ['previous', 'reference', ...(both ? ['both'] : [])];
+}
+
+function pictureSource(si) {
+  const options = pictureOptions(si);
+  const chosen  = form.steps[si].pictureSource;
+  return options.includes(chosen) ? chosen : options.includes('both') ? 'both' : 'previous';
+}
+
+function pictureHint(si) {
+  const ignore = form.steps[si].imageMode === 'txt2img';
+  if (si === 0) return ignore ? 'Draws from the prompt only. Uploaded references are not used to draw.' : 'Uses the reference you upload in the prompt bar. Without one it draws from the prompt only.';
+  if (ignore) return "This step does not build on the step before it: it draws from the prompt only. Pick a mode to pass the previous step's result on.";
+  const end = ' You can change this for a single session in the run view.';
+  return {
+    previous:  "Builds on the previous step's result. Uploaded references are not used to draw in this step.",
+    reference: "Goes back to your uploaded reference and skips the previous step's result. If you upload none, the previous result is used.",
+    both:      "Shows the model the previous step's result and your uploaded references together.",
+  }[pictureSource(si)] + end;
 }
 
 // Tile and structural modes need weights set on the model; without them the image is dropped.
@@ -708,6 +741,7 @@ async function save() {
         ...(s.refinerSwitchAt !== '' && { refinerSwitchAt: Number(s.refinerSwitchAt) }),
       },
       ...(chainStrategy && { chainStrategy }),
+      ...(si > 0 && imageMode !== 'txt2img' && { pictureSource: pictureSource(si) }),
       review,
       referenceStrategy: {
         visionNotes: s.visionNotes,

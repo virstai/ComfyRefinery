@@ -19,6 +19,7 @@ export const genState = reactive({
 });
 
 let _hasDirectStream = false;
+let _refsFor         = null;  // session the references in the prompt bar belong to
 let _livePaused      = false; // true while user views history; suppresses display updates
 
 function blankIteration(n) {
@@ -46,12 +47,13 @@ function blankIteration(n) {
     videoUrl:           null,
     seed:               null,
     timings:            null,
+    pictureUsed:        null,
     startedAt:          null, // when this client saw it start, for the running timer
   };
 }
 
 function blankStep(index) {
-  return { index, type: '', label: '', iterations: [], selectedIteration: null, outputImageUrl: null, videoUrl: null, progress: 0, status: '', steering: '' };
+  return { index, type: '', label: '', iterations: [], selectedIteration: null, outputImageUrl: null, videoUrl: null, progress: 0, status: '', steering: '', picture: null };
 }
 
 function ensureStep(index) {
@@ -76,6 +78,7 @@ export function handleEvent(event, data) {
   switch (event) {
     case 'session':
       genState.sessionId = data.id;
+      if (_hasDirectStream && !data.resume) _refsFor = data.id;
       genState.status    = data.resume ? 'Resuming session…' : 'Session started';
       // A resume replays the full history, so clearing always keeps the view in
       // sync with the server (e.g. after a stop truncated iterations server-side).
@@ -87,6 +90,7 @@ export function handleEvent(event, data) {
       step.type   = data.type;
       step.label  = data.label;
       if ('steering' in data) step.steering = data.steering ?? '';
+      if ('picture'  in data) step.picture  = data.picture;
       genState.activeStepIndex = data.index;
       genState.totalSteps      = data.total ?? genState.steps.length;
       genState.activeStepLabel = data.label;
@@ -113,6 +117,7 @@ export function handleEvent(event, data) {
       it.videoUrl     = data.videoUrl     ?? it.videoUrl;
       it.seed         = data.seed         ?? it.seed;
       it.timings      = data.timings      ?? it.timings;
+      it.pictureUsed  = data.pictureUsed  ?? it.pictureUsed;
       if (data.warnings) it.warnings = data.warnings;
       if (data.selected) ensureStep(si).selectedIteration = data.iteration;
       if (it.videoUrl) {
@@ -223,6 +228,7 @@ export function handleEvent(event, data) {
       it.fullReview      = data.review ?? null; // without reasoning or repeated instructions
       it.seed            = data.seed    ?? it.seed;
       it.timings         = data.timings ?? it.timings;
+      it.pictureUsed     = data.pictureUsed ?? it.pictureUsed;
       it.diagnosis       = data.diagnosis;
       it.verdict         = data.verdict;
       it.streamingReview = '';
@@ -357,6 +363,10 @@ export function readSSEStream(response, onDone) {
 
 const seedOverride = () => genState.seed === '' ? {} : { overrides: { seed: Number(genState.seed) } };
 
+// Re-runs use the references shown in the prompt bar, if they belong to that session
+// (a session started elsewhere keeps its own).
+const shownReferences = sessionId => _refsFor === sessionId ? { references: genState.references } : {};
+
 export async function startGeneration(prompt, references = []) {
   _hasDirectStream    = true;
   _livePaused         = false;
@@ -381,7 +391,7 @@ export async function startGeneration(prompt, references = []) {
   readSSEStream(response, () => { genState.running = false; _hasDirectStream = false; });
 }
 
-export async function continueSession(sessionId, references = []) {
+export async function continueSession(sessionId) {
   _hasDirectStream   = true;
   _livePaused        = false;
   genState.running   = true;
@@ -391,7 +401,7 @@ export async function continueSession(sessionId, references = []) {
   const response = await fetch(`/api/generate/continue/${sessionId}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ references, ...seedOverride() }),
+    body:    JSON.stringify({ ...shownReferences(sessionId), ...seedOverride() }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -415,10 +425,11 @@ export async function loadSession(sessionId) {
   genState.loadedDesc = session.prompt;
   genState.prompt     = session.prompt ?? '';
   genState.references = session.references?.length ? [...session.references] : [];
+  _refsFor            = session.id;
 
   for (let si = 0; si < (session.steps ?? []).length; si++) {
     const step = session.steps[si];
-    handleEvent('step', { index: si, type: step.type, label: step.label, total: session.steps.length, steering: step.steering ?? null });
+    handleEvent('step', { index: si, type: step.type, label: step.label, total: session.steps.length, steering: step.steering ?? null, picture: step.pictureView ?? null });
     for (let i = 0; i < step.iterations.length; i++) {
       handleEvent('history', {
         step: si, ...step.iterations[i], iteration: i + 1,
@@ -462,6 +473,14 @@ export async function addVideoStep(sessionId, { modelId, fromStep, iteration, st
   await rerunFrom(sessionId, stepIndex, stepIndex);
 }
 
+// Which picture a step works from in this session's next runs, and how strongly.
+// An empty choice goes back to the workflow's settings.
+export async function setStepPicture(sessionId, stepIndex, choice) {
+  const r = await api('PUT', `/api/generate/sessions/${sessionId}/steps/${stepIndex}/picture`, choice);
+  const step = genState.steps[stepIndex];
+  if (step) step.picture = r.picture;
+}
+
 // Director's notes for a video step's next take (run view). Empty clears.
 export async function setStepSteering(sessionId, stepIndex, steering) {
   const r = await api('PUT', `/api/generate/sessions/${sessionId}/steps/${stepIndex}/steering`, { steering });
@@ -482,7 +501,7 @@ export async function rerunFrom(sessionId, fromStep, toStep = null) {
   const response = await fetch(`/api/generate/rerun/${sessionId}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ fromStep, toStep, ...seedOverride() }),
+    body:    JSON.stringify({ fromStep, toStep, ...shownReferences(sessionId), ...seedOverride() }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));

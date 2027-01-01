@@ -23,6 +23,19 @@
               <button v-if="step.index < steps.length - 1" class="step-action-btn" title="Regenerate this step from scratch, then run everything after it. To reuse an existing image instead, click it and press “Use for … step”." @click.stop="rerunFrom(sessionId, step.index)">▶ From here</button>
             </span>
           </div>
+          <!-- Picture this step works from: adjustable between runs -->
+          <div v-if="showPicture(step)" class="picture-row" :title="running ? 'Can be changed when the run is finished' : 'Applies to this session, from the next ↻ Redo, ▶ From here or Continue. Edit the workflow to change it for good.'">
+            <label v-if="step.picture.later">Picture
+              <select :value="step.picture.source" :disabled="running" @change="savePicture(step, { source: $event.target.value })">
+                <option v-for="o in step.picture.options" :key="o" :value="o">{{ SOURCE_LABELS[o] }}{{ o === 'reference' && !genState.references.length ? ' (none uploaded)' : '' }}</option>
+              </select>
+            </label>
+            <span v-else>Picture: uploaded reference</span>
+            <label v-if="step.picture.amountLabel">{{ step.picture.amountLabel }}
+              <input type="number" :min="step.picture.min" :max="step.picture.max" step="0.05" :value="step.picture.amount" :disabled="running" @change="savePicture(step, { amount: $event.target.value }, $event.target)">
+            </label>
+            <button v-if="step.picture.changed" class="step-action-btn" :disabled="running" @click="savePicture(step, {})">Reset to workflow</button>
+          </div>
           <!-- Steering for the next take: a reaction to what the earlier steps produced -->
           <div v-if="step.type === 'video' && sessionId" class="steering-block">
             <textarea
@@ -92,7 +105,22 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { sumTimings, timingText } from '../timing.js';
 import IterationCard from './IterationCard.vue';
 import DetailPane   from './DetailPane.vue';
-import { genState, rerunFrom, setStepSteering } from '../stores/generate.js';
+import { genState, rerunFrom, setStepPicture, setStepSteering } from '../stores/generate.js';
+import { SOURCE_LABELS } from '../picture.js';
+
+const showPicture = step => !!props.sessionId && !!step.picture && (step.picture.later || genState.references.length > 0);
+
+async function savePicture(step, choice, input = null) {
+  try {
+    await setStepPicture(props.sessionId, step.index, choice);
+    genState.status = Object.keys(choice).length
+      ? `Step ${step.index + 1} changed — press ↻ Redo or ▶ From here to try it`
+      : `Step ${step.index + 1} is back to the workflow's settings`;
+  } catch (e) {
+    if (input) input.value = step.picture.amount;
+    genState.status = `Error: ${e.message}`;
+  }
+}
 
 async function saveSteering(step, text) {
   try {
@@ -235,6 +263,17 @@ watch(
   color: var(--muted);
 }
 #status-bar .run-time { margin-left: auto; text-align: right; }
+
+.picture-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+  margin: -2px 0 10px; font-size: 12px; color: var(--muted);
+}
+.picture-row label { display: flex; flex-direction: row; align-items: center; gap: 6px; margin: 0; }
+.picture-row select, .picture-row input {
+  width: auto; padding: 4px 6px; font-size: 12px; border-radius: 4px;
+  background: var(--surface2); border: 1px solid var(--border); color: var(--text);
+}
+.picture-row input { width: 64px; }
 
 .step-actions {
   margin-left: auto;

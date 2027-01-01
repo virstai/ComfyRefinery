@@ -49,7 +49,7 @@ Tile ControlNet lets the model re-render a source image at full quality while fo
 
 1. Download `controlnet-tile-sdxl-1.0.safetensors` from [xinsir/controlnet-tile-sdxl-1.0](https://huggingface.co/xinsir/controlnet-tile-sdxl-1.0) and place it in `models/controlnet/`
 2. In the model editor, select it from the **Tile ControlNet model** dropdown
-3. In a workflow step, set **Image inputs → Mode** to `Tile ControlNet`. The first step follows the first reference image you upload; a later step follows the previous step's result
+3. In a workflow step, set **Image inputs → Mode** to `Tile ControlNet`. The first step follows the first reference image you upload; a later step follows the previous step's result unless **Picture to use** says otherwise
 
 Strength defaults to 0.5. Lower values give the model more creative freedom; higher values enforce the source structure more strictly.
 
@@ -66,7 +66,7 @@ Unlike tile ControlNet (which carries pixel-level appearance and suppresses the 
    - `illustriousXLv0.1_Softedge_fp16.safetensors` — soft edges (HED); looser guidance, more style freedom
 2. Install the preprocessor custom node pack — [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux): clone into `custom_nodes/`, then `pip install -r requirements.txt` with ComfyUI's venv. This provides `MiDaS-DepthMapPreprocessor`, `HEDPreprocessor`, `AnimeLineArtPreprocessor`, `CannyEdgePreprocessor`, etc.
 3. In the model editor, select the CN file from the **Structural ControlNet model** dropdown and pick the matching **Preprocessor** from the dropdown that appears (depth CN → MiDaS, softedge CN → HED)
-4. In a workflow step, set **Image inputs → Mode** to `Structural ControlNet` and set strength (recommended: 0.85–0.9). The first step follows the first reference image you upload; a later step follows the previous step's result
+4. In a workflow step, set **Image inputs → Mode** to `Structural ControlNet` and set strength (recommended: 0.85–0.9). The first step follows the first reference image you upload; a later step follows the previous step's result unless **Picture to use** says otherwise
 
 **Preprocessor guide:**
 

@@ -69,7 +69,8 @@ Base need different files:
    ControlNet** (the layout comes from your picture), with the preprocessor for what you want to copy.
 3. Install [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) for the preprocessors.
 4. In a workflow step, set **Pose mode** to `auto` or `always`, or **Image inputs → Mode** to `Structural
-   ControlNet`. Structural follows the first reference image you upload, or the previous step's result in a later step.
+   ControlNet`. Structural follows the first reference image you upload, or the previous step's result in a later step
+   unless **Picture to use** says otherwise.
 
 The recommended strength is 0.65–1.0. **End at** defaults to 1, which keeps the control active for all steps. The full files follow the map more closely than the lite ones. The
 `Tile` files in the same repos are not wired up.

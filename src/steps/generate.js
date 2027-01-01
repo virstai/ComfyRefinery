@@ -4,6 +4,7 @@ const skills = require('../services/skills');
 const agent  = require('../services/agent');
 const { buildWorkflow: buildArchWorkflow, getDefaults, archMeta } = require('../workflows');
 const { parsePromptResponse, REVIEW_FORMAT } = require('../lib/parsers');
+const { resolvePictures, pictureView } = require('../lib/picture');
 const { LOCAL_PREAMBLE } = require('../services/skillRefresher');
 const pose = require('../services/pose');
 const { catalogForArch, alwaysOnSection, addLoraTool, requestPoseTool, mergeLoras } = require('../lib/loraTools');
@@ -150,6 +151,9 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   const llmChosen = [];
   const poseState = { wantsPose: false, description: null };
   const warnings  = [];
+  if (resolvePictures(stepDef, archMeta[architecture], ctx.chainedInputRef, ctx.references).fellBack) {
+    warnings.push('This step is set to use an uploaded reference, but there is none. It used the previous step\'s result.');
+  }
   const tools     = [];
   const poseMode  = stepDef.controlNet?.poseMode;
   if (catalog.length) tools.push(addLoraTool(catalog, llmChosen, warnings));
@@ -166,7 +170,7 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
       loras:           mergeLoras(alwaysOn, []),
       wantsPose:       poseMode === 'always',
       poseDescription: userPrompt,
-      warnings:        [],
+      warnings,
     };
   }
 
@@ -241,9 +245,9 @@ async function prePass(stepDef, prepResult, ctx, hooks = {}) {
 // Build the ComfyUI workflow graph for this iteration.
 function buildComfyWorkflow(stepDef, prepareResult, ctx) {
   const rs   = stepDef.referenceStrategy?.diffusion;
-  const refs = ctx.references ?? [];
   const mode = rs?.mode;
   const arch = ctx.modelConfig?.architecture;
+  const { chained, refs } = resolvePictures(stepDef, archMeta[arch], ctx.chainedInputRef, ctx.references);
 
   let initImage                  = null;
   let denoise                    = 0.6;
@@ -268,21 +272,20 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
   }
 
   // Chain input routing — how to use the previous step's output.
-  // Only activates when there's a chained image and no ref init-image has already claimed initImage.
-  if (!initImage && ctx.chainedInputRef) {
+  if (chained) {
     const cs     = stepDef.chainStrategy;
     const csMode = cs?.mode ?? 'init-image';
 
     if (csMode === 'init-image') {
-      initImage = ctx.chainedInputRef;
+      initImage = chained;
       denoise   = cs?.denoise ?? stepDef.params?.chainDenoise ?? 0.5; // back-compat: chainDenoise in params
     } else if (csMode === 'adapter' && archMeta[arch]?.capabilities?.adapter) {
       if (arch === 'sd15' || arch === 'sdxl' || arch === 'anima') {
-        adapterParams = { ipAdapterImages: [ctx.chainedInputRef, ...(adapterParams.ipAdapterImages ?? [])] };
+        adapterParams = { ipAdapterImages: [chained, ...(adapterParams.ipAdapterImages ?? [])] };
       } else if (arch === 'flux') {
-        adapterParams = { reduxImages: [ctx.chainedInputRef, ...(adapterParams.reduxImages ?? [])] };
+        adapterParams = { reduxImages: [chained, ...(adapterParams.reduxImages ?? [])] };
       } else if (arch === 'flux2' || arch === 'mossimage' || arch === 'krea2') {
-        adapterParams = { referenceImages: [ctx.chainedInputRef, ...(adapterParams.referenceImages ?? [])] };
+        adapterParams = { referenceImages: [chained, ...(adapterParams.referenceImages ?? [])] };
       }
     } else if (csMode === 'tile' && archMeta[arch]?.capabilities?.tileControlNet) {
       const tileModel = cs?.tileModel || ctx.modelConfig?.tileControlNetModel;
@@ -290,10 +293,10 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
         // Tile CN is designed for img2img — use the chained image as init so SDXL
         // has a real content anchor instead of fighting random noise. Without this,
         // the CN conditioning vs empty latent tension causes black images.
-        initImage = ctx.chainedInputRef;
+        initImage = chained;
         denoise   = cs?.denoise ?? 0.65;
         tileControlNetParams = {
-          tileControlNet: { image: ctx.chainedInputRef, model: tileModel, strength: cs?.tileStrength ?? 0.5 },
+          tileControlNet: { image: chained, model: tileModel, strength: cs?.tileStrength ?? 0.5 },
         };
       }
     } else if (csMode === 'structural' && archMeta[arch]?.capabilities?.structuralControlNet) {
@@ -303,7 +306,7 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
         // The preprocessed hint (depth/softedge/lineart) carries composition only.
         structuralControlNetParams = {
           structuralControlNet: {
-            image:        ctx.chainedInputRef,
+            image:        chained,
             model:        structuralModel,
             preprocessor: ctx.modelConfig?.structuralControlNetPreprocessor ?? cs?.preprocessor ?? 'depth',
             strength:     cs?.strength ?? 0.9,
@@ -368,6 +371,18 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
   return workflow;
 }
 
+// What this iteration works from, for the record: { mode, source, amountLabel?, amount? } or null.
+function pictureUsed(stepDef, ctx) {
+  const meta  = archMeta[ctx.modelConfig?.architecture];
+  const view  = pictureView(stepDef, ctx.chainedInputRef ? 1 : 0, meta);
+  const { source } = resolvePictures(stepDef, meta, ctx.chainedInputRef, ctx.references);
+  if (!view || !source) return null;
+  // ControlNet modes drop the picture when the model has no weights for them.
+  const weights = { tile: 'tileControlNetModel', structural: 'structuralControlNetModel' }[view.mode];
+  if (weights && !ctx.modelConfig?.[weights] && !stepDef.chainStrategy?.[`${view.mode}Model`]) return null;
+  return { mode: view.mode, source, ...(view.amountLabel ? { amountLabel: view.amountLabel, amount: view.amount } : {}) };
+}
+
 // Return the LLM review messages for this iteration.
 function reviewMessages(stepDef, prepareResult, ctx, imageBase64, previousIterations) {
   const { userPrompt, modelConfig, skillId, cfg } = ctx;
@@ -380,4 +395,4 @@ function reviewMessages(stepDef, prepareResult, ctx, imageBase64, previousIterat
   );
 }
 
-module.exports = { label, prepare, prePass, buildComfyWorkflow, reviewMessages };
+module.exports = { pictureUsed, label, prepare, prePass, buildComfyWorkflow, reviewMessages };

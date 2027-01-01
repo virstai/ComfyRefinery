@@ -189,8 +189,22 @@ pose control. Strength below ~1.0 lets the prompt override the pose.
 ### Optional — Image input modes
 
 Each generate step has an **Image inputs** section controlling how external images
-influence generation. The same modes apply to both the previous step's output (step 2+)
-and user-uploaded references; when a step has both, the previous step's output is used.
+influence generation. **Mode** sets how a picture is used. Which picture that is depends on the step:
+
+- **First step** — the reference you upload in the prompt bar.
+- **Later steps** — the setting **Picture to use**:
+
+| Picture to use | What the step builds on |
+|---|---|
+| **Previous step's result** (default) | The chain: each step feeds the next. Uploaded references are not used to draw here |
+| **Uploaded reference** | Your reference again, skipping the previous result. Without an upload, the previous result is used and the image shows a warning |
+| **Both** (Adapter only, its default) | The previous result and your references together. Not on Anima, whose adapter reads one picture |
+
+You can also change the picture and its denoise or strength **between runs**: each step in the run
+view has the same choice. It applies to that session from the next ↻ Redo, ▶ From here or Continue;
+**Reset to workflow** undoes it. Click an image to see what it was **made from**.
+
+The modes:
 
 - **Init-image (img2img)** — denoises at a configurable strength. Simple, but loses
   detail at any denoise value.
@@ -209,11 +223,12 @@ and user-uploaded references; when a step has both, the previous step's output i
   Supported on **SD 1.5**, **SDXL**, **Anima** and **Z-Image**. Requires a structural ControlNet model
   (set in the model's settings; without one the picture is ignored) and `comfyui_controlnet_aux`. See the
   model's guide for a walkthrough, e.g. [Anima](docs/arch/anima.md#structural-follow-a-picture).
-- **Ignore** — image is dropped; the step generates from scratch.
+- **Ignore** — no picture is used; the step draws from the prompt only. On a later step this
+  breaks the chain, and the editor says so.
 
-For user-uploaded references, the same modes are available, plus an LLM vision guidance
-checkbox (sends reference images to the LLM for prompt building — requires the Vision
-guidance & LoRA selection feature to be enabled).
+**Pass references to LLM** is separate: it shows your uploaded references to the LLM while it
+writes the prompt, whatever the step draws from. It requires the Vision guidance & LoRA
+selection feature.
 
 ### Step 4 — Generate
 
@@ -227,6 +242,8 @@ After a session finishes, each step keeps its results and can be revisited:
 - **↻ Redo** (step header) re-runs just that step, appending a new variant/take —
   earlier steps keep their outputs (e.g. keep the generated image, roll new video takes).
 - **▶ From here** re-runs a step *and everything after it*.
+- **Continue** runs every step again. All three use the reference images shown in the prompt
+  bar, so you can add or remove one first.
 - Click any variant to open it. **▶ Use for … step** runs the following steps with it right
   away; **Mark as step output only** keeps it for the next "From here" run. The variant in
   use shows an `Output` badge. Navigate variants with the ‹ › arrows or arrow keys.
@@ -497,6 +514,15 @@ Returns `{ "stepIndex": 1 }`; run it with `/rerun`.
 
 **`PUT /api/generate/sessions/:id/steps/:index/steering`** — `{ "steering": "…" }` sets the notes for a
 video step's next take; empty clears them.
+
+### Choosing a step's picture for one session
+
+**`PUT /api/generate/sessions/:id/steps/:index/picture`** — `{ "source": "reference", "amount": 0.4 }`
+sets what a generate step works from (`previous`, `reference` or `both`) and its denoise or strength
+for this session's next runs. An empty body goes back to the workflow's settings. In a workflow the
+same choice is the step's `pictureSource`.
+
+`/continue` and `/rerun` also accept `references` to replace the session's reference images.
 
 ### Kill a running generation
 

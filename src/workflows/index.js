@@ -71,6 +71,7 @@ const ARCH_META = {
     label:        'Anima',
     loadingMode:  'split',
     capabilities: { lora: true, adapter: true, controlNet: true, structuralControlNet: true },
+    singleAdapterImage: true, // its IP-Adapter reads one picture
     fields:       { unetName: true, clipL: true, vaeName: true, cfgScale: true, negativePrompt: true, adapterModel: 'ipa', adapterWeight: true, controlNetModel: 'model_patch', structuralControlNetModel: 'model_patch' },
     fieldLabels:  { clipL: 'Text encoder file' },
     fieldHints:   {

@@ -148,9 +148,9 @@ async function onGenerate(prompt, references) {
   await startGeneration(prompt, references);
 }
 
-async function onContinue(sessionId, references) {
+async function onContinue(sessionId) {
   activeView.value = 'generate';
-  await continueSession(sessionId, references);
+  await continueSession(sessionId);
 }
 
 async function onLoadSession(sessionId) {

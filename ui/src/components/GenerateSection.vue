@@ -55,7 +55,8 @@
         v-if="sessionId"
         class="secondary small"
         :disabled="running || uploading || !seedValid"
-        @click="$emit('continue', sessionId, references)"
+        title="Run every step again with the references shown here, adding new images to this session"
+        @click="$emit('continue', sessionId)"
         style="white-space:nowrap"
       >Continue</button>
 
