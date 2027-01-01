@@ -48,7 +48,9 @@ function buildInitialMessages(userPrompt, architecture, archDefaults, context) {
 
 function buildRefinementMessages(userPrompt, iterations, architecture, context) {
   const history = iterations.map((it, i) => {
-    let entry = `Iteration ${i + 1}:\n  Prompt: ${it.prompt}\n  Verdict: ${it.verdict}\n  Diagnosis: ${it.diagnosis}`;
+    // The user may have edited the description since; old verdicts judged the old one.
+    const then = it.request && it.request !== userPrompt ? `  Description at the time: ${it.request}\n` : '';
+    let entry = `Iteration ${i + 1}:\n${then}  Prompt: ${it.prompt}\n  Verdict: ${it.verdict}\n  Diagnosis: ${it.diagnosis}`;
     if (it.loras?.length) entry += `\n  LoRAs used: ${it.loras.map(l => `${l.name}@${l.weight}`).join(', ')}`;
     if (it.poseUsed)      entry += `\n  Pose guide: used`;
     if (it.humanFeedback) entry += `\n  Human feedback: ${it.humanFeedback}`;
@@ -70,7 +72,7 @@ function buildRefinementMessages(userPrompt, iterations, architecture, context) 
     {
       role: 'user',
       content:
-        `Original description: ${userPrompt}\n\n` +
+        `${iterations.some(it => it.request && it.request !== userPrompt) ? 'New description (the user changed it; follow this one)' : 'Original description'}: ${userPrompt}\n\n` +
         `Attempt history:\n${history}\n\n` +
         `Last diagnosis: ${last.diagnosis}\n\n` +
         `Write an improved prompt:`,

@@ -7,6 +7,7 @@ export const genState = reactive({
   sessionId:  null,
   loadedDesc: null,
   prompt:     '',
+  sessionPrompt: null, // the open session's prompt, when the prompt bar belongs to that session
   references: [],
   seed:       '', // digits, '' = random; applies to every run until cleared
   running:         false,
@@ -19,7 +20,7 @@ export const genState = reactive({
 });
 
 let _hasDirectStream = false;
-let _refsFor         = null;  // session the references in the prompt bar belong to
+let _barFor          = null;  // session the prompt and references in the prompt bar belong to
 let _livePaused      = false; // true while user views history; suppresses display updates
 
 function blankIteration(n) {
@@ -78,7 +79,8 @@ export function handleEvent(event, data) {
   switch (event) {
     case 'session':
       genState.sessionId = data.id;
-      if (_hasDirectStream && !data.resume) _refsFor = data.id;
+      if (_hasDirectStream && !data.resume) _barFor = data.id;
+      genState.sessionPrompt = _barFor === data.id ? data.prompt ?? null : null;
       genState.status    = data.resume ? 'Resuming session…' : 'Session started';
       // A resume replays the full history, so clearing always keeps the view in
       // sync with the server (e.g. after a stop truncated iterations server-side).
@@ -363,9 +365,12 @@ export function readSSEStream(response, onDone) {
 
 const seedOverride = () => genState.seed === '' ? {} : { overrides: { seed: Number(genState.seed) } };
 
-// Re-runs use the references shown in the prompt bar, if they belong to that session
-// (a session started elsewhere keeps its own).
-const shownReferences = sessionId => _refsFor === sessionId ? { references: genState.references } : {};
+// Re-runs use the prompt and references shown in the prompt bar, if they belong to that
+// session (a session started elsewhere keeps its own). An emptied prompt is not sent.
+const shownInputs = sessionId => _barFor !== sessionId ? {} : {
+  references: genState.references,
+  ...(genState.prompt.trim() ? { prompt: genState.prompt.trim() } : {}),
+};
 
 export async function startGeneration(prompt, references = []) {
   _hasDirectStream    = true;
@@ -401,7 +406,7 @@ export async function continueSession(sessionId) {
   const response = await fetch(`/api/generate/continue/${sessionId}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ ...shownReferences(sessionId), ...seedOverride() }),
+    body:    JSON.stringify({ ...shownInputs(sessionId), ...seedOverride() }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -425,7 +430,8 @@ export async function loadSession(sessionId) {
   genState.loadedDesc = session.prompt;
   genState.prompt     = session.prompt ?? '';
   genState.references = session.references?.length ? [...session.references] : [];
-  _refsFor            = session.id;
+  genState.sessionPrompt = session.prompt ?? null;
+  _barFor             = session.id;
 
   for (let si = 0; si < (session.steps ?? []).length; si++) {
     const step = session.steps[si];
@@ -501,7 +507,7 @@ export async function rerunFrom(sessionId, fromStep, toStep = null) {
   const response = await fetch(`/api/generate/rerun/${sessionId}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ fromStep, toStep, ...shownReferences(sessionId), ...seedOverride() }),
+    body:    JSON.stringify({ fromStep, toStep, ...shownInputs(sessionId), ...seedOverride() }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -551,6 +557,7 @@ export function clearSession() {
   _livePaused         = false;
   genState.sessionId  = null;
   genState.loadedDesc = null;
+  genState.sessionPrompt = null;
   genState.prompt     = '';
   genState.references = [];
   genState.steps      = [];

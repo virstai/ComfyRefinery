@@ -322,3 +322,23 @@ test('impossible picture choices are refused', async () => {
   assert.equal((await putPicture(id, 9, { amount: 0.5 })).status, 400);
   assert.equal((await putPicture('nope', 1, {})).status, 404);
 });
+
+test('a re-run uses an edited prompt, and the LLM learns it changed', async () => {
+  const id = await runFullSession();
+  const from = ollamaServer.requests.length;
+  await collectSSE(`${base()}/api/generate/rerun/${id}`, { fromStep: 1, prompt: '  a blue rerun scene ' });
+  const s = await getSession(id);
+  assert.equal(s.prompt, 'a blue rerun scene');
+  assert.deepEqual(s.steps[1].iterations.map(it => it.request), ['a rerun test scene', 'a blue rerun scene']);
+  const sent = ollamaServer.requests[from].messages.at(-1).content;
+  assert.match(sent, /New description[^:]*: a blue rerun scene/);
+  assert.match(sent, /Description at the time: a rerun test scene/);
+
+  const before = ollamaServer.requests.length;
+  await collectSSE(`${base()}/api/generate/continue/${id}`, {});
+  assert.equal((await getSession(id)).prompt, 'a blue rerun scene', 'kept when none is sent');
+  assert.match(ollamaServer.requests[before].messages.at(-1).content, /a blue rerun scene/);
+
+  const res = await fetch(`${base()}/api/generate/continue/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"prompt":"  "}' });
+  assert.equal(res.status, 400);
+});

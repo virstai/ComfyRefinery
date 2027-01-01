@@ -199,7 +199,7 @@ director's notes for its next take (RunSection textarea; allowed while running).
 appends an ad-hoc video step (`session.extraSteps`) that animates `inputFrom`'s image and returns its
 `stepIndex` — the UI then calls `/rerun { fromStep: stepIndex }`. A session's pipeline on re-run is
 `sessionPipeline()`: the current workflow steps followed by `extraSteps`, so workflow edits still apply
-while the extra steps persist. Only video steps can be added this way for now. `/continue` is `rerun` with `fromStep: 0`. A kill only discards iterations added by
+while the extra steps persist. Only video steps can be added this way for now. `/continue` is `rerun` with `fromStep: 0`. Both take `prompt` / `references` to replace the session's own (the UI sends what the prompt bar shows when it belongs to that session); each iteration keeps the description it was made for as `request`, so the LLM knows which earlier verdicts judged an older one. A kill only discards iterations added by
 the current run. UI: per-step **↻ Redo** / **▶ From here** buttons (RunSection), `Output` badge on
 the effective variant (IterationCard), prev/next variant navigation + **Use for … step** / **Mark as step output only** +
 **🎬 Make video** (video-model picker, any accepted image variant) in DetailPane.

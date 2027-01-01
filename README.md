@@ -242,8 +242,10 @@ After a session finishes, each step keeps its results and can be revisited:
 - **↻ Redo** (step header) re-runs just that step, appending a new variant/take —
   earlier steps keep their outputs (e.g. keep the generated image, roll new video takes).
 - **▶ From here** re-runs a step *and everything after it*.
-- **Continue** runs every step again. All three use the reference images shown in the prompt
-  bar, so you can add or remove one first.
+- **Continue** makes more images in the same session: every step runs again, and the LLM takes
+  into account what was wrong with the earlier ones.
+- All three use the prompt and reference images shown in the prompt bar, so you can edit the
+  prompt or add a reference first. **Generate** starts a new session instead.
 - Click any variant to open it. **▶ Use for … step** runs the following steps with it right
   away; **Mark as step output only** keeps it for the next "From here" run. The variant in
   use shows an `Output` badge. Navigate variants with the ‹ › arrows or arrow keys.
@@ -457,7 +459,7 @@ The SSE endpoints emit:
 
 | Event | Payload |
 |---|---|
-| `session` | `{ id, prompt }` (or `{ id, resume: true }` when resuming) |
+| `session` | `{ id, prompt }` (plus `resume: true` when resuming) |
 | `step` | `{ index, type, label, total }` — start of each pipeline step |
 | `phase` | `{ step, phase, iteration }` — `prompt_building`, `posing`, `generating`, `reviewing` |
 | `token` | `{ step, iteration, phase, token }` — streaming LLM token |
@@ -522,7 +524,7 @@ sets what a generate step works from (`previous`, `reference` or `both`) and its
 for this session's next runs. An empty body goes back to the workflow's settings. In a workflow the
 same choice is the step's `pictureSource`.
 
-`/continue` and `/rerun` also accept `references` to replace the session's reference images.
+`/continue` and `/rerun` also accept `prompt` and `references` to replace the session's own.
 
 ### Kill a running generation
 

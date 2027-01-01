@@ -233,7 +233,7 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
         ...(prepResult.loras?.length ? { loras: prepResult.loras } : {}),
         ...(prepResult.poseImageUrl  ? { poseUsed: true }          : {}) });
 
-      const iteration = { prompt: prepResult.prompt, imageUrl, verdict, diagnosis, timings };
+      const iteration = { request: ctx.userPrompt, prompt: prepResult.prompt, imageUrl, verdict, diagnosis, timings };
       if (prepResult.params?.seed != null) iteration.seed = prepResult.params.seed;
       if (pictureUsed) iteration.pictureUsed = pictureUsed;
       if (prepResult.loras?.length) iteration.loras = prepResult.loras;
@@ -396,6 +396,7 @@ async function runVideoStep(stepDef, stepIndex, session, ctx, cfg, res, isKilled
   const timings = timer.result();
   emit(res, 'video', { step: stepIndex, iteration: iterNum, url: videoUrl, seed: prepResult.params.seed, timings });
   stepData.iterations.push({
+    request:   ctx.userPrompt,
     prompt:    prepResult.prompt,
     videoUrl,
     seed:      prepResult.params.seed,
@@ -708,8 +709,11 @@ async function resumeSession(req, res, { fromStep = 0, toStep = null } = {}) {
     return res.status(400).json({ error: `toStep out of range (${fromStep}–${last})` });
   }
 
-  // The client sends the references it shows when they belong to this session.
-  const { references } = req.body;
+  // The client sends the prompt and references it shows when they belong to this session.
+  const { references, prompt } = req.body;
+  if (prompt !== undefined && !(typeof prompt === 'string' && prompt.trim())) {
+    return res.status(400).json({ error: 'prompt must not be empty' });
+  }
   if (references !== undefined && !(Array.isArray(references) && references.every(r => typeof r?.filename === 'string'))) {
     return res.status(400).json({ error: 'references must be a list of { filename, subfolder, type }' });
   }
@@ -724,12 +728,13 @@ async function resumeSession(req, res, { fromStep = 0, toStep = null } = {}) {
   }
 
   if (references) session.references = references;
+  if (prompt)     session.prompt     = prompt.trim();
   session.status = 'running';
   sessions.set(session.id, session);
 
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive', 'X-Session-Id': session.id });
   res.flushHeaders();
-  emit(res, 'session', { id: session.id, resume: true });
+  emit(res, 'session', { id: session.id, resume: true, prompt: session.prompt });
 
   // Replay all steps' history so the client can reconstruct the UI
   for (let si = 0; si < session.steps.length; si++) {

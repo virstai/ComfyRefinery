@@ -10,6 +10,9 @@
       placeholder="Describe the image you want…"
       rows="3"
     ></textarea>
+    <p v-if="promptEdited" class="hint" style="margin:4px 0 0">
+      Prompt edited. <strong>Continue</strong>, <strong>↻ Redo</strong> and <strong>▶ From here</strong> use it for the next images in this session; <strong>Generate</strong> starts a new session with it.
+    </p>
 
     <div class="prompt-bar-actions">
       <!-- Inline reference strip -->
@@ -55,7 +58,7 @@
         v-if="sessionId"
         class="secondary small"
         :disabled="running || uploading || !seedValid"
-        title="Run every step again with the references shown here, adding new images to this session"
+        title="Make more images in this session with the prompt and references shown here. Every step runs again, and what was wrong with earlier images is taken into account."
         @click="$emit('continue', sessionId)"
         style="white-space:nowrap"
       >Continue</button>
@@ -97,6 +100,9 @@ const lastSeed = computed(() => {
   const st = genState.steps[0];
   return (st?.iterations[(st.selectedIteration ?? st.iterations.length) - 1])?.seed ?? null;
 });
+
+const promptEdited = computed(() => !!props.sessionId && !props.running && genState.sessionPrompt != null
+  && !!genState.prompt.trim() && genState.prompt.trim() !== genState.sessionPrompt);
 
 const dragging  = ref(false);
 const uploading = ref(false);
