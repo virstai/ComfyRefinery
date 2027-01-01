@@ -35,81 +35,122 @@ for varied styles.
 
 ## Required custom nodes
 
-- **comfyui_controlnet_aux** *(only for pose and structural ControlNet — provides the preprocessors)* — [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux)
+- **comfyui_controlnet_aux** *(for pose and structural ControlNet; not needed for maps you made yourself)* — [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux)
 - **ComfyUI-Anima_IP-Adapter** *(only for adapter reference mode)* — [LuciferTC9527/ComfyUI-Anima_IP-Adapter](https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter)
 
 LLLite itself needs no node pack: ComfyRefinery uses the native `ModelPatchLoader` + `AnimaLLLiteApply` nodes (ComfyUI ≥ 0.29).
 
 ## ControlNet (LLLite)
 
-LLLite is a lightweight ControlNet variant for Anima's DiT. Put the weights in `models/model_patches/`
-(files kept in `models/controlnet/` for the older kohya-ss node pack can be symlinked).
+ControlNet controls **where things go and what shape they have**. The prompt still decides what is drawn and in
+which style. Anima uses a lightweight kind called LLLite. Pick the one that fits:
 
-**Match the weights to the UNet.** Published files are trained on Anima Base, which has 28 blocks. Anima 2.9B
-models have 40, with the original blocks at different positions, so a 28-block file lands on the wrong layers:
-ComfyUI reports no error and the control has almost no effect. Use weights trained on or remapped to 40 blocks
-with 2.9B models.
+| You want to… | Use | You provide |
+|---|---|---|
+| copy the layout, outlines or pose of a picture | [Structural](#structural-follow-a-picture) | a picture, or the previous step's result |
+| turn a sketch into a finished image | [Structural](#structural-follow-a-picture), scribble weights | the sketch |
+| place bodies with a 3D pose, or mark areas with colours | [3D pose and regional maps](#3d-pose-and-regional-maps) | a map you made |
+| get help with a pose, without a picture | [Pose](#pose-from-an-automatic-draft) | only the prompt |
+| keep a character's look rather than the layout | [Reference adapter](#reference-adapter-ip-adapter) | a picture of the character |
 
-### Pose
+### Before you start
 
-1. In the model editor, select pose weights in the **ControlNet model** dropdown
-2. In a workflow step, set **Pose mode** to `auto` (LLM decides per prompt) or `always`
+1. Download the weights and put them in ComfyUI's `models/model_patches/` folder (not `models/controlnet/`).
+2. Install the `comfyui_controlnet_aux` node pack and restart ComfyUI. It is not needed for maps you made yourself.
+3. Reload the ComfyRefinery page so the new files show up in the lists.
 
-A draft is rendered with the step's own model from a detection-friendly prompt, DWPose extracts a skeleton
-from it, and the main generation follows that skeleton. The DWPose detector models download on first use.
-The v1 pose weights are weak: they nudge the stance rather than fix it. When the layout matters, use depth or
-lineart weights in Structural mode, which hold it closely.
+**Use weights made for your model.** The weights linked above are for Anima Base and fine-tunes of it. They do
+almost nothing on **Anima 2.9B**, and there is no error: the picture is simply ignored. (Base has 28 blocks and
+2.9B has 40, so the control lands on the wrong layers.) 2.9B needs weights trained on or converted for it, which
+those repos don't offer. Without them, use a Base model for the step that needs ControlNet.
 
-If no person can be detected in the draft, the step fails rather than generating without pose control.
-Strength defaults to 1.0; lower values let the text prompt override the pose.
+### Structural: follow a picture
 
-### Structural
+It is set up in two places: the model holds the weights, and the workflow step switches them on.
 
-Controls the layout with a map taken from an image: the previous step's output, or the first uploaded reference.
+1. **Models** → your Anima model → **Structural ControlNet**: select the weights, for example
+   `anima-lllite-depth-1`, and the **Preprocessor** from the table below. Save the model.
+2. **Workflows** → your workflow → the generate step → **Image inputs**: set **Mode** to
+   `Structural ControlNet`. Save, and click **Use** so the workflow is the active one.
+3. **Generate**: add your picture as the first reference image, write the prompt and start.
 
-1. In the model editor, select the weights under **Structural ControlNet** and the matching preprocessor
-2. In a workflow step, set **Image inputs** to `Structural ControlNet`
+The preprocessor turns your picture into the kind of map the weights understand, so the two must match:
 
-| Weights | Preprocessor |
+| Weights | Preprocessor | What is copied |
+|---|---|---|
+| `anima-lllite-depth-1` | Depth | overall shapes and what is near or far; a good first choice |
+| `anima-lllite-lineart-1` | Lineart anime | the outlines, closely |
+| `anima-lllite-scribble-1` | Scribble | rough shapes, for sketches |
+| `anima-lllite-any-test-like-v2` | Lineart anime, Scribble, or None for a grayscale image | depends on the preprocessor |
+| `anima-lllite-pose-1` | Pose | the body position, loosely |
+| `anima_3dpose_6200`, `anima_3dpose_outline_7000`, `anima_regional_4335` | None | see [3D pose and regional maps](#3d-pose-and-regional-maps) |
+
+Each preprocessor downloads its own model the first time it is used.
+
+**Which picture is used:** in the first step, the first reference image you upload. In a later step, the previous
+step's result, even if you uploaded something.
+
+**Settings in the step:**
+
+- **Strength** (default 0.9): how firmly the layout is held. Lower it if the result sticks too close to the picture.
+- **End at** (0–1, default 1): the part of the steps the control stays active for. At 0.65 it lets go after 65% of
+  the steps, which leaves the model more freedom in the details.
+
+**If it doesn't work:**
+
+| What you see | Check |
 |---|---|
-| `anima-lllite-depth-1` | Depth |
-| `anima-lllite-lineart-1` | Lineart anime |
-| `anima-lllite-scribble-1` | Scribble |
-| `anima-lllite-any-test-like-v2` | Lineart anime, Scribble, or None (grayscale image) |
-| `anima-lllite-pose-1` | Pose — takes the pose from your image instead of a draft |
-| `anima_3dpose_6200`, `anima_3dpose_outline_7000`, `anima_regional_4335` | None — see below |
+| the picture is ignored | weights selected on the model; the step's **Mode**; the workflow is the active one; a reference image is uploaded; the weights fit your model (Base or 2.9B) |
+| the layout is wrong or messy | the preprocessor matches the weights |
+| the result copies too much | lower **Strength** or **End at**, or use depth instead of lineart |
+| the weights are not in the list | they are in `models/model_patches/`; reload the page |
+| an error about a missing node | `comfyui_controlnet_aux` is installed and ComfyUI was restarted |
 
-Pose and structural control can be active in the same step. Inpainting weights need a mask, which
-ComfyRefinery doesn't provide.
+Inpainting weights need a mask, which ComfyRefinery doesn't provide.
 
 ### 3D pose and regional maps
 
-These weights follow a map you prepare yourself instead of one extracted from an image:
+These weights follow a map you make yourself. A 3D pose map shows how bodies stand; a regional map marks with flat
+colours which area each subject fills.
 
-| Weights | Map | Strength | End at step % |
+| Weights | Map | Strength | End at |
 |---|---|---|---|
 | `anima_3dpose_6200` | shaded 3D body on black | 1.0 | 1.0 |
 | `anima_3dpose_outline_7000` | the same with coloured outlines, for overlapping bodies | 1.0 | 1.0 |
 | `anima_regional_4335` | one flat colour per subject or object, black for the rest | 1.0 | 1.0 for strict shapes, 0.3 for loose placement |
 
-1. Make the map. [ComfyUI_toyxyz_test_nodes](https://github.com/toyxyz/ComfyUI_toyxyz_test_nodes) has a **3D Pose
-   Editor** and a **Region painter** for this; save their image output. The pack is only needed to make maps, and
-   any drawing or 3D program works too.
-2. In the model editor, select the weights under **Structural ControlNet** and set the preprocessor to **None**
-3. In the workflow step, set **Image inputs** to `Structural ControlNet` and enter the values above (the defaults,
-   0.9 and 0.65, are meant for extracted maps)
-4. Upload the map as the first reference, with the same aspect ratio as the output. Leave **Pass
-   references to LLM** unticked, so the LLM doesn't describe the map in the prompt.
+1. Make the map in the same aspect ratio as the output, and save it as an image.
+   [ComfyUI_toyxyz_test_nodes](https://github.com/toyxyz/ComfyUI_toyxyz_test_nodes) has a **3D Pose Editor** and a
+   **Region painter** for this. You only need that pack to make maps, and any drawing or 3D program works too.
+2. Follow the [Structural](#structural-follow-a-picture) steps with these weights, the preprocessor set to
+   **None**, and the map as the first reference image.
+3. In the workflow step, enter the values from the table and leave **Pass references to LLM** unticked, so the LLM
+   doesn't describe the map in the prompt.
 
-The weights are trained on Anima Base 1.0 and carry its non-commercial license. A step takes one map, so pose and
-regional weights can't be combined yet. Colours only mark areas: they don't tie a prompt to a region, so describe
-positions in the prompt ("a knight on the left, a fox on the right").
+Colours only mark areas; they don't tie a part of the prompt to an area. Describe the positions in the prompt: "a
+knight on the left, a fox on the right". A step takes one map, so pose and regional weights can't be combined yet.
+The weights are trained on Anima Base 1.0 and carry its non-commercial license.
+
+### Pose: from an automatic draft
+
+You don't upload anything here. ComfyRefinery renders a quick draft from your prompt, reads the pose from it and
+uses that pose for the real image.
+
+1. **Models** → your Anima model → **Pose ControlNet**: select the pose weights. Save the model.
+2. **Workflows** → the generate step → **Pose ControlNet**: set **Pose mode** to `auto` (the LLM decides per
+   prompt) or `always`.
+
+The v1 pose weights are weak: they nudge the stance rather than fix it. To hold a layout, use Structural with depth
+or lineart weights. Strength defaults to 1.0; lower values let the prompt override the pose. If no person is found
+in the draft, the step fails rather than generating without pose control. The pose detector downloads on first use.
+
+Pose and Structural can be active in the same step.
 
 ## Reference adapter (IP-Adapter)
 
 1. Install the custom node pack above and place the weights in `models/ipadapter/`
 2. In the model editor, select them in the **Adapter model** dropdown
-3. Set a workflow step's **Image inputs** to `Adapter`
+3. In a workflow step, under **Image inputs**, set **Mode** to `Adapter`
 
 The SigLIP2 vision encoder downloads on first use. Only the first image is used (the previous step's output
 when there is one). Weight defaults to 1.0; lower it (0.5–0.8) if the reference overrides the prompt.

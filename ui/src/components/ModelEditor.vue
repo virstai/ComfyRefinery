@@ -313,9 +313,9 @@
     <!-- ControlNet (pose) -->
     <div v-if="hasField('controlNetModel')">
       <hr>
-      <strong>ControlNet</strong>
-      <span class="hint"> — used when a workflow step enables the pose ControlNet</span>
-      <label style="margin-top:8px">ControlNet model
+      <strong>Pose ControlNet</strong>
+      <span class="hint"> — takes the pose from a draft the app renders by itself. Turn it on with Pose mode in a workflow step.</span>
+      <label style="margin-top:8px">Pose ControlNet model
         <div class="loader-row">
           <select v-model="form.controlNetModel">
             <option value="">— none —</option>
@@ -352,7 +352,7 @@
     <div v-if="hasField('structuralControlNetModel')">
       <hr>
       <strong>Structural ControlNet</strong>
-      <span class="hint"> — extracts depth/edges/pose from a previous step's output or a reference image as layout guidance; the model generates pure txt2img for full style freedom</span>
+      <span class="hint"> — copies the layout of your own picture (or the previous step's result); the prompt decides what is drawn. Turn it on in a workflow step: Image inputs → Mode → Structural ControlNet.</span>
       <label style="margin-top:8px">Structural ControlNet model
         <select v-model="form.structuralControlNetModel">
           <option value="">— none —</option>

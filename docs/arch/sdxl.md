@@ -12,8 +12,8 @@ Stable Diffusion XL — native 1024×1024 checkpoint format with an optional two
 | IPAdapter model *(optional, adapter mode only)* | e.g. `ip-adapter-plus_sdxl_vit-h.safetensors` | `models/ipadapter/` |
 | CLIP Vision *(optional, required with IPAdapter)* | `CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors` | `models/clip_vision/` |
 | Pose ControlNet model *(optional, pose ControlNet only)* | e.g. `OpenPoseXL2.safetensors` | `models/controlnet/` |
-| Tile ControlNet model *(optional, tile chain/reference mode only)* | e.g. `controlnet-tile-sdxl-1.0.safetensors` | `models/controlnet/` |
-| Structural ControlNet model *(optional, structural chain mode only)* | e.g. `illustriousXLv0.1_depth_midas_fp16.safetensors` | `models/controlnet/` |
+| Tile ControlNet model *(optional, tile mode only)* | e.g. `controlnet-tile-sdxl-1.0.safetensors` | `models/controlnet/` |
+| Structural ControlNet model *(optional, structural mode only)* | e.g. `illustriousXLv0.1_depth_midas_fp16.safetensors` | `models/controlnet/` |
 
 The fp16-fix VAE is strongly recommended over the base SDXL VAE — it prevents NaN colour artefacts when running in fp16.
 
@@ -30,8 +30,9 @@ The fp16-fix VAE is strongly recommended over the base SDXL VAE — it prevents 
 ## Required custom nodes
 
 - **IPAdapter** *(only if using adapter reference mode)* — [cubiq/ComfyUI_IPAdapter_plus](https://github.com/cubiq/ComfyUI_IPAdapter_plus)
+- **comfyui_controlnet_aux** *(only for pose and structural ControlNet)* — [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux)
 
-Neither pose nor tile ControlNet requires custom nodes — `ControlNetLoader` and `ControlNetApplyAdvanced` are built into ComfyUI. The DWPose skeleton extractor used for the pose pre-pass does require `comfyui_controlnet_aux` (see below).
+The ControlNet nodes themselves are built into ComfyUI, so tile ControlNet needs no custom nodes.
 
 ## Pose ControlNet setup
 
@@ -39,7 +40,7 @@ ComfyRefinery generates a pose draft from a detection-friendly prompt, extracts 
 
 1. Download `OpenPoseXL2.safetensors` from [thibaud/controlnet-openpose-sdxl-1.0](https://huggingface.co/thibaud/controlnet-openpose-sdxl-1.0) and place it in `models/controlnet/`
 2. Install the DWPose extractor custom node pack — [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux): clone into `custom_nodes/`, then `pip install -r requirements.txt` with ComfyUI's venv. The DWPose detector models (`yolox_l.onnx`, `dw-ll_ucoco_384.onnx`) auto-download from Hugging Face on first use.
-3. In the model editor, select the OpenPose model from the **ControlNet model** dropdown
+3. In the model editor, select the OpenPose model from the **Pose ControlNet model** dropdown
 4. In a workflow step, set **Pose mode** to `auto` (LLM decides) or `always`
 
 ## Tile ControlNet setup
@@ -48,14 +49,13 @@ Tile ControlNet lets the model re-render a source image at full quality while fo
 
 1. Download `controlnet-tile-sdxl-1.0.safetensors` from [xinsir/controlnet-tile-sdxl-1.0](https://huggingface.co/xinsir/controlnet-tile-sdxl-1.0) and place it in `models/controlnet/`
 2. In the model editor, select it from the **Tile ControlNet model** dropdown
-3. To use it for chain input: in a workflow step (step 2+), set **Chain input → Mode** to `Tile ControlNet`
-4. To use it for reference guidance: in a workflow step, enable **Tile ControlNet** and upload a reference image — the model will follow the reference's structure
+3. In a workflow step, set **Image inputs → Mode** to `Tile ControlNet`. The first step follows the first reference image you upload; a later step follows the previous step's result
 
 Strength defaults to 0.5. Lower values give the model more creative freedom; higher values enforce the source structure more strictly.
 
 ## Structural ControlNet setup
 
-Structural ControlNet extracts a composition-only signal (depth map, soft edges, etc.) from a previous step's output using an inline preprocessor node, then uses it to guide generation while the model runs as pure txt2img — no init image. This lets SDXL express its full aesthetic while respecting only the layout from the previous step. The primary use case is cross-model chaining: a model with stronger prompt adherence (e.g. Flux 2 Klein) generates the composition, and SDXL applies its own style on top.
+Structural ControlNet copies only the layout of a picture (one you upload, or the previous step's result), and the prompt decides the rest. It extracts a depth map, soft edges, etc. using an inline preprocessor node, then uses it to guide generation while the model runs as pure txt2img — no init image. This lets SDXL express its full aesthetic while respecting only the layout from the previous step. Besides following your own picture, it suits cross-model chaining: a model with stronger prompt adherence (e.g. Flux 2 Klein) generates the composition, and SDXL applies its own style on top.
 
 Unlike tile ControlNet (which carries pixel-level appearance and suppresses the model's style), structural ControlNet transfers only structure — depth, silhouettes, or edges — so SDXL's aesthetic is fully free.
 
@@ -66,7 +66,7 @@ Unlike tile ControlNet (which carries pixel-level appearance and suppresses the 
    - `illustriousXLv0.1_Softedge_fp16.safetensors` — soft edges (HED); looser guidance, more style freedom
 2. Install the preprocessor custom node pack — [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux): clone into `custom_nodes/`, then `pip install -r requirements.txt` with ComfyUI's venv. This provides `MiDaS-DepthMapPreprocessor`, `HEDPreprocessor`, `AnimeLineArtPreprocessor`, `CannyEdgePreprocessor`, etc.
 3. In the model editor, select the CN file from the **Structural ControlNet model** dropdown and pick the matching **Preprocessor** from the dropdown that appears (depth CN → MiDaS, softedge CN → HED)
-4. In a workflow step (step 2+), set **Image inputs → Mode** to `Structural ControlNet` and set strength (recommended: 0.85–0.9)
+4. In a workflow step, set **Image inputs → Mode** to `Structural ControlNet` and set strength (recommended: 0.85–0.9). The first step follows the first reference image you upload; a later step follows the previous step's result
 
 **Preprocessor guide:**
 
@@ -78,7 +78,7 @@ Unlike tile ControlNet (which carries pixel-level appearance and suppresses the 
 | `lineart_realistic` | `LineArtPreprocessor` (coarse off) | Photo-to-lineart conversion |
 | `canny` | `CannyEdgePreprocessor` | Hard edges, architectural detail |
 
-Start with `depth` at strength 0.9 and end percent 0.65 (the default). The end percent stops CN influence before the final sampling steps — lower values (e.g. 0.5) improve eyes and fine detail at the cost of weaker structural fidelity. Reduce strength if SDXL's overall style is being over-constrained.
+Start with `depth` at strength 0.9 and **End at** 0.65 (the default). That value stops the control after 65% of the sampling steps — lower values (e.g. 0.5) improve eyes and fine detail at the cost of weaker structural fidelity. Reduce strength if SDXL's overall style is being over-constrained.
 
 ## Notes
 

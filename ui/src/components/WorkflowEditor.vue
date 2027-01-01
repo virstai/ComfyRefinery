@@ -87,17 +87,20 @@
             <label v-if="step.imageMode === 'tile' || step.imageMode === 'structural'">Strength
               <input type="number" v-model.number="step.imageStrength" min="0" max="2" step="0.05" :placeholder="step.imageMode === 'structural' ? '0.9' : '0.5'">
             </label>
-            <label v-if="step.imageMode === 'structural'">End at step %
-              <input type="number" v-model.number="step.imageEndPercent" min="0.1" max="1" step="0.05" placeholder="0.65">
+            <label v-if="step.imageMode === 'structural'">End at (0–1)
+              <input type="number" v-model.number="step.imageEndPercent" min="0.1" max="1" step="0.05" :placeholder="['sd15', 'sdxl'].includes(stepArch(si)) ? '0.65' : '1'">
             </label>
             <label v-if="step.imageMode === 'tile'">Denoise
               <input type="number" v-model.number="step.imageDenoise" min="0.01" max="1" step="0.05" placeholder="0.65">
             </label>
           </div>
           <p v-if="step.imageMode === 'structural'" class="hint">
-            Extracts structure (depth map, edges, pose, etc.) from the previous step's output, or from the first reference image, as ControlNet conditioning. The model generates from pure text — full style freedom. Preprocessor is configured on the model (Models panel). End at step % stops CN influence before the final detail passes — lower values (e.g. 0.5) help with faces/eyes at the cost of less structural fidelity.
+            Copies the layout of {{ si > 0 ? "the previous step's result (or the first reference image if there is none)" : 'the first reference image you upload' }}; the prompt decides what is drawn. The weights and preprocessor are set on the model (Models panel). Strength: how firmly the layout is held. End at: the part of the steps it stays active for, so 0.65 lets go after 65% and leaves more freedom in faces and details.
           </p>
-          <p v-else-if="si > 0" class="hint">Applies to the previous step's output and user-uploaded references. If both are present, the previous step's output takes priority.</p>
+          <p v-if="imageModeMissingModel(si)" class="hint" style="color:var(--warning, #d97706)">
+            This model has no {{ imageModeMissingModel(si) }} weights selected, so the picture will be ignored. Select them in the Models panel.
+          </p>
+          <p v-if="step.imageMode !== 'structural' && si > 0" class="hint">Applies to the previous step's output and user-uploaded references. If both are present, the previous step's output takes priority.</p>
         </div>
 
         <!-- LoRAs -->
@@ -531,6 +534,16 @@ function videoStepsPlaceholder(si) {
     if (m.architecture === 'ltxvideo' && m.samplingMode !== 'full') return '8 (distilled)';
   }
   return archDefault(si, 'steps');
+}
+
+// Tile and structural modes need weights set on the model; without them the image is dropped.
+function imageModeMissingModel(si) {
+  const step  = form.steps[si];
+  const model = props.config.models?.[step?.modelId];
+  if (!model) return null;
+  if (step.imageMode === 'structural' && archCap(si, 'structuralControlNet') && !model.structuralControlNetModel) return 'Structural ControlNet';
+  if (step.imageMode === 'tile'       && archCap(si, 'tileControlNet')       && !model.tileControlNetModel)       return 'Tile ControlNet';
+  return null;
 }
 
 function archCap(si, name) {

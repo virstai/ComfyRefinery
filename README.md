@@ -190,7 +190,7 @@ pose control. Strength below ~1.0 lets the prompt override the pose.
 
 Each generate step has an **Image inputs** section controlling how external images
 influence generation. The same modes apply to both the previous step's output (step 2+)
-and user-uploaded references.
+and user-uploaded references; when a step has both, the previous step's output is used.
 
 - **Init-image (img2img)** — denoises at a configurable strength. Simple, but loses
   detail at any denoise value.
@@ -200,13 +200,15 @@ and user-uploaded references.
   the model renders from noise. Supported on **SD 1.5** and **SDXL**. Requires a tile
   ControlNet model in `models/controlnet/` (set in the model's settings). Strength
   defaults to 0.5.
-- **Structural ControlNet** — extracts a depth map or edge map from the source via an
+- **Structural ControlNet** — copies the layout of a picture while the prompt decides what
+  is drawn. It extracts a depth map or edge map from the source via an
   inline preprocessor node, then uses it as ControlNet guidance while the model runs as
   pure txt2img (no init image). The target model contributes all pixel-level aesthetic;
   only the composition is borrowed from the source. Ideal for cross-model chaining (e.g.
   Flux 2 Klein provides layout fidelity → Illustrious SDXL applies anime style).
-  Supported on **SD 1.5**, **SDXL**, **Anima** and **Z-Image**. Requires a structural ControlNet model and
-  `comfyui_controlnet_aux`.
+  Supported on **SD 1.5**, **SDXL**, **Anima** and **Z-Image**. Requires a structural ControlNet model
+  (set in the model's settings; without one the picture is ignored) and `comfyui_controlnet_aux`. See the
+  model's guide for a walkthrough, e.g. [Anima](docs/arch/anima.md#structural-follow-a-picture).
 - **Ignore** — image is dropped; the step generates from scratch.
 
 For user-uploaded references, the same modes are available, plus an LLM vision guidance

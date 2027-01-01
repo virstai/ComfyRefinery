@@ -65,11 +65,13 @@ Base need different files:
 | Base | `Z-Image-Fun-Controlnet-Union-2.1-lite.safetensors` (2 GB) or the full `…-2.1` (6.7 GB) | [alibaba-pai/Z-Image-Fun-Controlnet-Union-2.1](https://huggingface.co/alibaba-pai/Z-Image-Fun-Controlnet-Union-2.1) |
 
 1. Put the file in `models/model_patches/`.
-2. In the model editor, select it as **ControlNet model** (pose) and/or **Structural ControlNet model**.
+2. In the model editor, select it under **Pose ControlNet** (the pose comes from an automatic draft) and/or **Structural
+   ControlNet** (the layout comes from your picture), with the preprocessor for what you want to copy.
 3. Install [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) for the preprocessors.
-4. In a workflow step, set **Pose mode** to `auto` or `always`, or **Image inputs** to `Structural ControlNet`.
+4. In a workflow step, set **Pose mode** to `auto` or `always`, or **Image inputs → Mode** to `Structural
+   ControlNet`. Structural follows the first reference image you upload, or the previous step's result in a later step.
 
-The recommended strength is 0.65–1.0. The full files follow the map more closely than the lite ones. The
+The recommended strength is 0.65–1.0. **End at** defaults to 1, which keeps the control active for all steps. The full files follow the map more closely than the lite ones. The
 `Tile` files in the same repos are not wired up.
 
 ### Adapter (reference images)
