@@ -18,7 +18,7 @@ Two checkpoints cover three modes:
 |---|---|---|
 | UNet file | `minimax_h3_fl2va_pruned_int8_convrot.safetensors` (19.5 GB) | `models/diffusion_models/` |
 | Ref2VA UNet file *(optional)* | `minimax_h3_ref2va_pruned_int8_convrot.safetensors` | `models/diffusion_models/` |
-| Text encoder file | `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` (14.6 GB) on NVIDIA; `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` (25.3 GB) on AMD/ROCm — see [ROCm](#rocm-use-the-int8-text-encoder-not-nvfp4) | `models/text_encoders/` |
+| Text encoder file | `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` (14.6 GB) on NVIDIA; `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` (25.3 GB) on AMD/ROCm — see [ROCm](#amdrocm) | `models/text_encoders/` |
 | VAE file | `minimax_h3_video_vae_fp16.safetensors` (5.2 GB), or `minimax_h3_video_vae_int8_convrot.safetensors` (2.8 GB) | `models/vae/` |
 | Audio VAE file *(optional for T2V/I2V; required for R2V)* | `minimax_h3_audio_vae_fp32.safetensors` (0.6 GB) | `models/vae/` |
 | Turbo LoRA (FL2VA) *(optional)* | `minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors`, or the 4-step `minimax_h3_fl2v_turbo_4step_v1.0_768p_comfyui_bf16.safetensors` | `models/loras/` |
@@ -56,7 +56,7 @@ wget -P loras/           "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/ma
 | Enable | Set the **Audio VAE file** on the model — leave it blank to skip audio decoding on T2V/I2V. Reference-to-video cannot skip it: `audio_vae` is a required input of `MiniMaxH3ReferenceToVideo`, so R2V refuses to run without the file |
 | Output | 32 kHz stereo embedded in the video file; no extra SSE events or routes |
 | Prompting | Describe the soundtrack in the prompt (the default skill adds an `Audio:` line) — music, ambience, effects, and spoken dialogue are all generated |
-| Silent fallback | When audio is enabled the graph also saves an `iterator_video_noaudio_*` copy straight from the frame decoder, written before the audio path runs. If the muxed save then fails, the take is kept without sound and a warning is recorded on it instead of losing the render. This exists because of a real incident: on ComfyUI 0.31 with a ROCm nightly (gfx1201), 243-frame takes sampled fine for 25 minutes and then died in `SaveVideo` with `[aac] Input contains (near) NaN/+-Inf`, and a 512×512 repro crashed the GPU outright with an illegal memory access. **Updating ComfyUI to ≥ 0.34 fixed it** — the same 243-frame jobs (512×512, hybrid and official checkpoints) then produced clean video and 10 s of clean audio. The trained duration range is ~124–362 frames; frame count itself is not the problem. Note that 1024×1024 × 243 frames is ~73k tokens: on a 32 GB card the UNet (19.5 GB) plus ~12 GB of peak activations no longer fits, so ComfyUI streams part of the UNet, and the step is mostly compute-bound anyway (~25 s/step at 73 frames, ~200 s/step at 243). |
+| Silent fallback | When audio is enabled the graph also saves an `iterator_video_noaudio_*` copy straight from the frame decoder, written before the audio path runs. If the muxed save then fails, the take is kept without sound and a warning is recorded on it instead of losing the render. On AMD/ROCm use ComfyUI ≥ 0.34: older versions can produce invalid audio on long takes, which makes the muxed save fail. |
 
 ## Reference-to-video (R2V)
 
@@ -85,43 +85,21 @@ Reference clips and audio files are uploaded to ComfyUI's `input/` through the s
 optional `last_frame` (builder param `lastFrameRef`, same scaling chain as `first_frame`),
 which video steps do not set yet.
 
-## ROCm: 1344×768 decodes with a corrupt tail — use 1024×576
+## AMD/ROCm
 
-Observed 2026-09-03 on an R9700 (ROCm 7.13, ComfyUI 0.34, `--use-ck-attention`, video VAE on a
-second GPU): every 1344×768 × 124-frame take came out clean for ~4 s and then dissolved into a
-16 px block grid with black cells from frame ~97 onward — exactly where the VAE's sixth temporal
-chunk (of seven) starts. Not memory pressure (it reproduced with the LLM unloaded and 26 GB
-free on the VAE's card), not the frame count (73 and 243 frames decode fine, and the 17k+5
-chunk plan for 124 frames has no padded remainder). The same seed and prompt at **1024×576**
-decoded cleanly and followed the prompt better, which also matches the adherence-vs-resolution
-reports on the model's HF discussions. Until the 1344-wide path is understood (candidates: the
-ck attention kernel inside the ViT decoder, ComfyUI's tiled decode — see Comfy-Org/ComfyUI
-issue 15416), use 1024×576 on ROCm.
+- **Text encoder:** use `qwen3vl_32b_minimax_h3_int8_convrot.safetensors`, not the nvfp4 file. nvfp4 is emulated on
+  AMD and returns NaN conditioning, so the video ignores the prompt. To check, render two different prompts on the
+  same seed: the clips must clearly differ.
+- **Resolution:** if the end of a 1344×768 take breaks up into a block grid, use 1024×576.
+- **Attention:** starting ComfyUI with `--use-ck-attention` can be much faster than the default on long takes.
 
-## ROCm: use the int8 text encoder, not nvfp4
+## Speed and memory
 
-On AMD (gfx1201, ROCm 7.13, ComfyUI 0.34) the `qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors` encoder returns **all-NaN
-conditioning for every prompt** — the NaN is created inside an nvfp4 `QuantizedTensor` Linear (`layers.10.mlp.up_proj`) on
-the *emulated* nvfp4 path, and bf16/fp32 encoder flags do not help. The symptom is a video that ignores the prompt entirely
-(text-to-video with "red car", "ocean" and an empty prompt produced the same clip). Use `qwen3vl_32b_minimax_h3_int8_convrot.safetensors`
-(25 GB, Comfy-Org/MiniMax-H3) instead: int8 convrot is a native op on this GPU and the same probe returns real embeddings.
-Verify with a text-to-video A/B on a fixed seed — different prompts must give clearly different clips.
-
-## Performance notes (measured on an AMD R9700 32 GB, ROCm 7.13, ComfyUI 0.34)
-
-H3 is attention-bound: token count = latent frames × (W/16 × H/16)/4, and 1024×1024 × 243 frames is ~73k tokens.
-The attention backend matters far more than where the weights live:
-
-| Job (I2V, turbo LoRA, 8 steps) | PyTorch SDPA | flash_attn | `--use-ck-attention` |
-|---|---|---|---|
-| 1024×1024 × 73 f (fits in VRAM) | 25.5 s/step | 21.7 s/step | **15.5 s/step** |
-| 1024×1024 × 243 f (8.7 GB of UNet streamed) | 200 s/step, ~27 min | — | **103 s/step, 15.5 min** |
-
-Comfy Kitchen's HIP attention (`--use-ck-attention` on the ComfyUI command line) produced output indistinguishable from SDPA
-(brightness, detail, motion, audio). Streaming part of the UNet costs almost nothing by comparison: at 124 frames, 3 GB streamed
-from RAM and 6 GB parked on the second GPU via DisTorch both gave 60 s/step. `--enable-dynamic-vram` changed nothing either.
-The UNet cannot be fully resident at 1024² × 243 f on a 32 GB card (19.5 GB weights + ~12 GB peak activations); moving the
-VAEs to a second card (model settings → device) frees ~5.5 GB and lets shorter takes load fully.
+- Time per step grows quickly with size and length: tokens = latent frames × (W/16 × H/16) / 4. Draft at a
+  smaller size or with fewer frames.
+- The attention backend matters more than keeping the whole UNet in VRAM; ComfyUI streams the part that does not
+  fit from system RAM at little cost.
+- With a second GPU, moving the VAEs there (model settings → device) leaves more room for the UNet.
 
 ## Required custom nodes
 

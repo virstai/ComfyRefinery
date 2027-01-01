@@ -7,8 +7,8 @@
 // Why: LTX-2.3 checkpoints carry the DiT, the video VAE and the audio VAE in one
 // 29 GB file, so the VAEs can only live on the DiT's GPU. Split out, they load
 // through ComfyUI's VAELoader and can be placed on another device (model
-// `devices` → ComfyUI-MultiGPU), which is what keeps a 24 GB DiT fully resident
-// on a 30 GB card while decoding happens elsewhere.
+// `devices` → ComfyUI-MultiGPU), which leaves the DiT's GPU free for the
+// DiT itself.
 //
 //   node scripts/extract-safetensors.js <in> <out> --prefix <keep>[=<rename>] [--prefix …] [--keep-meta <key> …]
 //

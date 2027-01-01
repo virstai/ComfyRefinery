@@ -112,8 +112,7 @@ function build(params) {
 
   // The VAEs live inside the checkpoint. Loading them from standalone files
   // instead (extracted with scripts/extract-safetensors.js) lets `devices.vae` /
-  // `devices.audioVae` place them on another GPU — the DiT alone fills a 30 GB
-  // card, and ROCm's partial-unload path is where the in-checkpoint variant died.
+  // `devices.audioVae` place them on another GPU, next to a DiT of about 24 GB.
   let vaeRef = [ckptId, 2];
   if (vae) {
     const vaeId = id();

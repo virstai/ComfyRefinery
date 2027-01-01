@@ -55,15 +55,13 @@ Disk: a checkpoint is 29 GB; Sulphur 2 + the official dev model + LoRA + upscale
 
 Sizes are on a **/64 grid** (twice the /32 latent grid, so the half-size stage lands on
 the grid too); `dimMultiple: 64` drives I2V aspect-follow. Frame
-counts snap to 8n+1 (121 ≈ 5 s at 24 fps). Default output 1024×576 — the same size as
-MiniMax H3's lighter preset, for side-by-side comparisons; 1280×704 is the 720p size and
-1920×1088 the model's 1080p size (heavy).
+counts snap to 8n+1 (121 ≈ 5 s at 24 fps). Default output 1024×576; 1280×704 is the
+720p size and 1920×1088 the model's 1080p size (heavy).
 
 ## VRAM: split the VAEs off the checkpoint (multi-GPU)
 
-The fp8 DiT alone is 23.9 GB resident. On a 32 GB card that leaves little room for the
-VAEs on the same GPU, and the video decode can run out of memory. With a second GPU, put
-the VAEs there, which needs them as standalone files:
+The fp8 DiT alone is about 24 GB. If the video decode runs out of memory and you have a
+second GPU, put the VAEs there, which needs them as standalone files:
 
 ```bash
 # from the ComfyRefinery checkout; the tool streams tensors, no Python or torch needed
@@ -79,10 +77,6 @@ Then on the model: **External VAE** → `ltx-2.3-video-vae.safetensors`, **Audio
 in-checkpoint loader path). ComfyUI's `VAELoader` recognises both files by their keys;
 the `config` metadata the VAE constructors read is carried over. The VAE weights are
 the same in the official checkpoint and in Sulphur 2, so one pair serves both.
-
-Measured on two R9700 32 GB (ROCm, `--use-ck-attention`), Sulphur 2 fp8mixed, distilled
-two-stage, audio on, VAEs on cuda:1: **1024×576 × 49 f in 25 s, × 121 f (5 s) in 45 s**
-end to end, DiT fully resident, no partial unloads of consequence.
 
 ## Image-to-video
 

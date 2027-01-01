@@ -4,8 +4,8 @@ Zhipu AI's 5B video model from late 2024. ComfyRefinery runs it on **native Comf
 `ComfyUI-CogVideoXWrapper` pack is no longer used. For new setups, [Wan 2.2 5B](wanvideo.md) is the better
 model.
 
-**Only version 1.5 works.** ComfyUI also loads the older CogVideoX 1.0 and 2B weights, but in our tests on
-0.50.0 they gave noise instead of video, so the converter below refuses them.
+**Only version 1.5 works.** ComfyUI also loads the older CogVideoX 1.0 and 2B weights, but they give noise
+instead of video, so the converter below refuses them.
 
 ## Files needed in ComfyUI
 
@@ -42,7 +42,7 @@ The VAE file needs no conversion.
 | Resolution | 1360×768 |
 | Frames / rate | 81 at 16 fps |
 | Steps | 50 |
-| CFG | 4 (3–4; the published value of 6 came out overexposed in our tests) |
+| CFG | 4 (3–4; the published value of 6 tends to overexpose) |
 | Scheduler | `simple` |
 | Sampler | fixed: `VOIDSampler`, ComfyUI's port of the model's own DDIM sampler |
 
@@ -52,8 +52,8 @@ The VAE file needs no conversion.
   model. `VOIDSampler` is part of ComfyUI; its name comes from VOID, an inpainting model built on CogVideoX.
 - **Fixed resolution.** The weights are trained at 1360×768, so an image-to-video step does not follow the
   input image's aspect ratio (`followInputAspect: false`); the image is centre-cropped to the video size.
-- **Slow.** 49 frames at full size and 50 steps took about 17 minutes on a 16 GB RTX 4070 Ti SUPER.
-- **Image-to-video can come out almost still.** Our test clip kept the picture intact but barely moved. Describe
-  one clear, large motion, or use Wan or LTX-Video when movement matters.
+- **Slow** compared with the newer video models at this size. Use fewer frames for drafts.
+- **Image-to-video can come out almost still.** Describe one clear, large motion, or use Wan or LTX-Video when
+  movement matters.
 - **Upgrading:** model entries made for the wrapper used the checkpoint loader. Set the UNet, text encoder and
   VAE fields; until then the step fails with a message saying so.
