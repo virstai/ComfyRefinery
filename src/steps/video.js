@@ -177,7 +177,7 @@ async function prepare(stepDef, ctx, _previousIterations, onToken) {
     return { prompt: userPrompt, inputRef, isI2V, referenceRefs, isR2V, autoSize, warnings };
   }
 
-  const skillSummary = cfg.skillRefinement !== false ? skills.getSummary(skillId, architecture) : null;
+  const skillSummary = skills.getSummary(skillId, architecture, { learned: cfg.skillRefinement !== false });
   const messages = buildVideoMessages(userPrompt, architecture, { isI2V, refCount: referenceRefs.length, steering: stepDef.steering }, skillSummary);
 
   // Inject the input image(s) so the LLM can describe them and suggest motion

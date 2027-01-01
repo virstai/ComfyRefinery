@@ -280,6 +280,16 @@ function deleteVersion(modelId, versionId) {
   return data;
 }
 
+// Create an empty skill file for a model that has none yet, so a manual
+// refresh or a lock works before the first generation.
+function ensure(modelId, modelLabel, architecture) {
+  const existing = load(modelId);
+  if (existing) return existing;
+  const data = blankData(modelId, modelLabel, architecture);
+  save(data);
+  return data;
+}
+
 function setLocked(modelId, locked) {
   const data = load(modelId);
   if (!data) return null;
@@ -295,13 +305,15 @@ function saveNotes(modelId, notes) {
   save(data);
 }
 
-// `architecture` is an optional fallback for models with no skill file yet
-// (video steps never record outcomes, so they'd otherwise get no baseline).
-function getSummary(modelId, architecture) {
+// The skill text given to the LLM. Pass the model's `architecture`: a model has
+// no skill file before its first generation (video models may never get one),
+// and without it there would be no built-in default to fall back to.
+// `learned: false` ignores learned versions and always uses the default.
+function getSummary(modelId, architecture, { learned = true } = {}) {
   const data = load(modelId);
-  const arch = data?.architecture ?? architecture;
+  const arch = architecture ?? data?.architecture;
 
-  const activeVer = data ? getActiveVersion(data) : null;
+  const activeVer = learned && data ? getActiveVersion(data) : null;
   const skillText = activeVer?.skill ?? getDefaultSkill(arch);
 
   if (skillText) {
@@ -322,10 +334,10 @@ function getBlacklist(modelId) {
     .flatMap(n => n.words ?? []);
 }
 
-function get(modelId) {
+function get(modelId, architecture) {
   const data = load(modelId);
   if (!data) return null;
-  return { ...data, defaultSkill: getDefaultSkill(data.architecture) ?? null };
+  return { ...data, defaultSkill: getDefaultSkill(architecture ?? data.architecture) };
 }
 
-module.exports = { record, setSkill, addVersion, activateVersion, deleteVersion, setLocked, saveNotes, getSummary, getBlacklist, getDefaultSkill, get };
+module.exports = { record, setSkill, addVersion, activateVersion, deleteVersion, ensure, setLocked, saveNotes, getSummary, getBlacklist, getDefaultSkill, get };

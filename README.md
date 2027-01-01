@@ -4,7 +4,7 @@ A workflow orchestration layer on top of ComfyUI. Describe what you want, pick a
 **Workflow**, and ComfyRefinery iterates: build prompt → generate → AI reviews →
 optionally pause for human review → repeat until accepted. Workflows are reusable,
 configurable chains of steps (generate → upscale → video → …) that accumulate a learned
-**skill** — a short prompt-engineering guide the LLM uses to improve over time.
+**skill** for each model — a short prompt-engineering guide the LLM uses to improve over time.
 
 The prompt builder runs as a tool-calling **agent**: based on the step's settings it can
 pick **LoRAs** from a registry (auto-detected per architecture, with trigger words and
@@ -287,9 +287,9 @@ removes the LLM from the generation loop entirely — only ComfyUI is needed.
 
 | Feature | Default | What it does when enabled |
 |---|---|---|
-| **Prompt refinement** | on | The LLM rewrites the user's prompt using the workflow skill before each generate. When off, the raw prompt is passed directly to ComfyUI with no modification. |
+| **Prompt refinement** | on | The LLM rewrites the user's prompt using the model's skill before each generate. When off, the raw prompt is passed directly to ComfyUI with no modification. |
 | **Image review** | on | After each generation the LLM reviews the image and returns a verdict. Rejected iterations retry with a refined prompt. When off, every generation auto-accepts on the first attempt. |
-| **Skill refinement** | on | After each session the LLM synthesises a skill — a compact prompt-engineering guide — from accept/reject history. Future prompts are built using this guide. When off, the architecture's built-in default skill is used and no updates are written. |
+| **Learn from results** | on | The LLM improves each model's skill — a compact prompt-engineering guide — from accepted and rejected images. When off, every model uses its architecture's built-in default skill and no updates are written. |
 | **Vision guidance & LoRA selection** | on | The LLM receives reference images for compositional guidance, and can select LoRAs from the registry via tool calling. When off, references are only used for diffusion (adapter/init-image/tile), and LoRA selection falls back to always-on LoRAs only. |
 
 **Typical combinations:**
@@ -527,27 +527,41 @@ PUT    /api/sessions/loras          # update one entry ({ filename, ...fields } 
 
 ### Skills
 
-Each workflow accumulates a **skill**: a prompt-engineering guide the LLM uses when
-building prompts, plus optional enforce rules (style mandates) and a blacklist (words
-stripped from all generated prompts). The skill is re-synthesised automatically after
-every session using accept/reject history (when skill refinement is enabled).
+Each model has a **skill**: the prompt-engineering guide the LLM follows when building
+prompts. There is always one in use, and the model's page shows which:
 
-**`GET /api/sessions/skills/:workflowId`**
+- **Built-in default** — every architecture ships with one. New models start here.
+- **Learned skill** — replaces the default once the LLM has written a better one. The first
+  automatic update comes at the end of a session once 10 images have been accepted or
+  rejected, and each version then needs 10 more before the next. You can
+  switch back to an earlier version (up to five are kept) or to the default.
 
-**`PATCH /api/sessions/skills/:workflowId/notes`**
+To change a skill right away, write a note on the model's page and press **Update skill now**;
+this works on a new model too. **Lock updates** keeps the current skill as it is. Video models
+do not collect results, so they only change through notes.
+
+A model can also have enforce rules (style mandates) and a blacklist (words stripped from all
+generated prompts).
+
+**`GET /api/sessions/skills/:modelId`**
+
+**`PATCH /api/sessions/skills/:modelId/notes`**
 
 ```json
 { "notes": [ { "id": "…", "type": "enforce", "text": "Always use Danbooru tags", "enabled": true, "auto": false } ] }
 ```
 
-**`POST /api/sessions/skills/:workflowId/refresh`**
+**`POST /api/sessions/skills/:modelId/refresh`**
 
 ```json
-{ "note": "This workflow only produces anime — never attempt photorealistic prompts." }
+{ "note": "This model only produces anime — never attempt photorealistic prompts." }
 ```
 
 Triggers an immediate re-synthesis. Use the optional `note` to correct wrong lessons the
-model has learned; it takes priority over inferred patterns. Returns the updated skill record.
+model has learned; it takes priority over inferred patterns. Returns the
+skill record plus `refresh`: `{ "updated": true }`, or `{ "updated": false, "reason": … }` with
+`too_few` (under 10 results and no note) or `reverted` (the last version did worse, so the
+previous one is active again and locked). A locked skill returns an error.
 
 ---
 
@@ -608,11 +622,14 @@ with open('output.png', 'wb') as f:
 data/
   config.json       global settings, model registry, workflow registry
   sessions/         one JSON file per session
-  skills/           one JSON file per workflow id (skill + notes + outcomes)
+  skills/           one JSON file per model id (skill versions + outcomes)
 ```
 
-Each `skills/<workflowId>.json` contains:
-- **`skill`** — prompt-engineering guide (e.g. preferred tag format, things to avoid)
-- **`notes`** — enforce rules and blacklist words; each has an `enabled` toggle and an
-  `auto` flag (LLM-generated vs user-created)
-- **`outcomes`** — running accept/reject counts used to synthesise the skill
+Each `skills/<modelId>.json` contains:
+- **`versions`** — learned skill texts with their accept/reject counts (`outcomes`). A version
+  with `skill: null` only counts results for the built-in default
+- **`activeVersionId`** — the version in use; `null` means the built-in default
+- **`skillLocked`** — whether updates are paused
+
+Enforce rules and blacklist words are stored with the model in `config.json` (`notes`); each has
+an `enabled` toggle and an `auto` flag (LLM-generated vs user-created).

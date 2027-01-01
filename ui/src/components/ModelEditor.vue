@@ -386,73 +386,66 @@
     <div v-if="modelId && skillData" class="skill-section">
       <hr>
 
-      <!-- Simplified view when skill refinement is globally disabled -->
-      <template v-if="config.skillRefinement === false">
-        <h3>Model Skill <span class="hint" style="font-weight:normal">(refinement disabled — architecture default)</span></h3>
-        <div v-if="defaultSkill" class="skill-text">{{ defaultSkill }}</div>
-        <div v-else class="hint">No default skill for this architecture.</div>
-      </template>
+      <div class="skill-header">
+        <h3>Model Skill</h3>
+        <label v-if="learningOn" class="skill-lock">
+          <input type="checkbox" :checked="skillLocked" @change="toggleLock">
+          <span :class="{ 'skill-lock-active': skillLocked }">{{ skillLocked ? 'Locked' : 'Lock updates' }}</span>
+        </label>
+      </div>
+      <p class="hint" style="margin:0 0 8px">The prompt-writing guide the LLM follows for this model.</p>
 
-      <!-- Full skill panel when refinement is enabled -->
-      <template v-else>
-        <div class="skill-header">
-          <h3>Model Skill</h3>
-          <label class="skill-lock">
-            <input type="checkbox" :checked="skillLocked" @change="toggleLock">
-            <span :class="{ 'skill-lock-active': skillLocked }">{{ skillLocked ? 'Locked' : 'Lock updates' }}</span>
-          </label>
-        </div>
+      <div class="skill-status"><strong>In use:</strong> {{ skillStatus }}</div>
+      <div v-if="config.promptRefinement === false" class="hint" style="margin-bottom:6px">
+        Prompt refinement is off in Settings, so your prompts are sent exactly as you write them and this guide does not change them.
+      </div>
+      <div v-if="skillText" class="skill-text">{{ skillText }}</div>
+      <div class="hint">{{ skillProgress }}</div>
 
-        <div v-if="skillLocked" class="skill-lock-banner">
-          Auto-updates paused — unlock to allow skill refreshes.
-        </div>
-
-        <div v-if="activeVersion?.skill && !usingDefault" class="skill-text">{{ activeVersion.skill }}</div>
-        <div v-else-if="defaultSkill" class="skill-text">{{ defaultSkill }}</div>
-
-        <div v-if="usingDefault && defaultSkill" class="hint">Architecture default — will be refined after the first session</div>
-        <div v-else-if="activeVersion" class="hint">{{ formatDate(activeVersion.createdAt) }} · {{ activeVersion.source }}</div>
-
+      <template v-if="learningOn">
         <div v-if="!skillLocked" class="skill-correction">
           <textarea
             v-model="correctionNote"
             rows="3"
-            placeholder="Describe what the agent got wrong or should change (optional)…"
+            placeholder="Tell the LLM what to change in this guide, e.g. always describe the lighting"
             :disabled="refreshing"
           ></textarea>
-          <button class="small primary" :disabled="refreshing" @click="doRefreshSkill">
-            {{ refreshing ? 'Refreshing…' : 'Refresh skill' }}
+          <button class="small primary" :disabled="refreshing || !canRefresh" @click="doRefreshSkill">
+            {{ refreshing ? 'Updating…' : 'Update skill now' }}
           </button>
+          <div v-if="refreshMessage" class="hint">{{ refreshMessage }}</div>
+          <div v-else-if="!canRefresh" class="hint">Write a note to update it now.</div>
         </div>
 
-        <template v-if="activeVersion && activeSessions > 0">
-          <h3 style="margin-top:14px">Outcomes</h3>
+        <template v-if="activeVersion && activeAttempts > 0">
+          <h3 style="margin-top:14px">Results with this skill</h3>
           <div class="ln-header">
-            <span class="ln-rate">{{ activeVersion.outcomes.accepts }}/{{ activeSessions }} accepted</span>
+            <span class="ln-rate">{{ activeVersion.outcomes.accepts }}/{{ activeAttempts }} accepted</span>
             <div class="ln-bar"><div class="ln-fill" :style="{ width: outcomeRate + '%' }"></div></div>
             <span class="ln-pct">{{ outcomeRate }}%</span>
           </div>
         </template>
 
-        <template v-if="sortedVersions.length > 0 || defaultSkill">
-          <h3 style="margin-top:14px">Version History</h3>
+        <template v-if="learnedVersions.length > 0">
+          <h3 style="margin-top:14px">Versions</h3>
           <div v-if="defaultSkill" class="ver-row ver-default" :class="{ 'ver-active': usingDefault }">
             <div class="ver-meta">
               <span class="ver-date">Built-in default</span>
-              <span class="ver-source">architecture baseline</span>
+              <span v-if="usingDefault" class="ver-source">in use</span>
             </div>
             <div class="ver-preview">{{ defaultSkill.slice(0, 90) + (defaultSkill.length > 90 ? '…' : '') }}</div>
             <div class="ver-actions">
               <button class="small secondary" :disabled="usingDefault" @click="doResetToDefault">Use</button>
             </div>
           </div>
-          <div v-for="ver in sortedVersions" :key="ver.id" class="ver-row" :class="{ 'ver-active': ver.id === activeVersionId }">
+          <div v-for="ver in learnedVersions" :key="ver.id" class="ver-row" :class="{ 'ver-active': ver.id === activeVersionId }">
             <div class="ver-meta">
-              <span class="ver-date">{{ formatDate(ver.createdAt) }}</span>
-              <span class="ver-source">{{ ver.source }}</span>
+              <span class="ver-date">Learned {{ formatDate(ver.createdAt) }}</span>
+              <span v-if="ver.id === activeVersionId" class="ver-source">in use</span>
+              <span class="ver-source">{{ sourceLabel(ver.source) }}</span>
               <span class="ver-rate" :style="{ color: versionRateColor(ver) }">{{ versionRateText(ver) }}</span>
             </div>
-            <div class="ver-preview">{{ ver.skill ? ver.skill.slice(0, 90) + (ver.skill.length > 90 ? '…' : '') : 'No skill text' }}</div>
+            <div class="ver-preview">{{ ver.skill.slice(0, 90) + (ver.skill.length > 90 ? '…' : '') }}</div>
             <div class="ver-actions">
               <button class="small secondary" :disabled="ver.id === activeVersionId" @click="doActivateVersion(ver.id)">Use</button>
               <button class="small danger"    :disabled="ver.id === activeVersionId" @click="doDeleteVersion(ver.id)">×</button>
@@ -528,10 +521,19 @@ const addNoteType    = ref('enforce');
 const addNoteText    = ref('');
 const correctionNote = ref('');
 const refreshing     = ref(false);
+const refreshMessage = ref('');
+
+const REFRESH_MESSAGES = {
+  locked:   'Not updated: the skill is locked.',
+  too_few:  'Not updated: there are not enough results yet. Write a note to update it now.',
+  reverted: 'The last version did worse than the one before it, so the earlier one is back in use and locked.',
+};
 
 watch(() => props.modelId, async id => {
   skillData.value  = null;
   localNotes.value = [];
+  correctionNote.value = '';
+  refreshMessage.value = '';
   if (id) {
     skillData.value  = await loadSkill(id).catch(() => null);
     localNotes.value = (skillData.value?.notes ?? []).map(n => ({ ...n }));
@@ -540,14 +542,39 @@ watch(() => props.modelId, async id => {
 
 const activeVersionId = computed(() => skillData.value?.activeVersionId ?? null);
 const activeVersion   = computed(() => (skillData.value?.versions ?? []).find(v => v.id === activeVersionId.value) ?? null);
-const usingDefault    = computed(() => !activeVersionId.value);
+const learningOn      = computed(() => props.config.skillRefinement !== false);
 const defaultSkill    = computed(() => skillData.value?.defaultSkill ?? null);
-const activeSessions  = computed(() => { const o = activeVersion.value?.outcomes; return o ? o.accepts + o.rejects : 0; });
+// A version without text only counts results for the built-in default.
+const usingDefault    = computed(() => !learningOn.value || !activeVersion.value?.skill);
+const skillText       = computed(() => usingDefault.value ? defaultSkill.value : activeVersion.value.skill);
+const activeAttempts  = computed(() => { const o = activeVersion.value?.outcomes; return o ? o.accepts + o.rejects : 0; });
+const minAttempts     = computed(() => skillData.value?.minAttempts ?? 10);
 const skillLocked     = computed(() => skillData.value?.skillLocked ?? false);
-const sortedVersions  = computed(() => [...(skillData.value?.versions ?? [])].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+const learnedVersions = computed(() => (skillData.value?.versions ?? []).filter(v => v.skill).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+const canRefresh      = computed(() => !!correctionNote.value.trim() || activeAttempts.value >= minAttempts.value);
+
+const savedArchLabel = computed(() => props.archMeta[props.model?.architecture]?.label || props.model?.architecture);
+
+const skillStatus = computed(() => {
+  if (!usingDefault.value) return `learned skill from ${formatDate(activeVersion.value.createdAt)}`;
+  return defaultSkill.value ? `built-in default for ${savedArchLabel.value}` : 'none, there is no built-in default for this architecture';
+});
+
+const skillProgress = computed(() => {
+  if (!learningOn.value) return '"Learn from results" is off in Settings, so the built-in default is always used.';
+  if (skillLocked.value) return 'Locked: it stays as it is until you unlock it.';
+  if (skillData.value?.autoLearns === false) return 'Video models do not learn on their own. Write a note below to change the guide.';
+  if (activeAttempts.value >= minAttempts.value) return 'Enough results collected: it updates after the next session.';
+  return `${activeAttempts.value} of ${minAttempts.value} images until the first automatic update.`
+    .replace('first', usingDefault.value ? 'first' : 'next');
+});
+
+const SOURCE_LABELS = { auto: 'automatic', manual: 'from your note', legacy: 'older version' };
+function sourceLabel(source) { return SOURCE_LABELS[source] ?? source; }
+
 const outcomeRate     = computed(() => {
-  if (!activeSessions.value) return 0;
-  return Math.round((activeVersion.value.outcomes.accepts / activeSessions.value) * 100);
+  if (!activeAttempts.value) return 0;
+  return Math.round((activeVersion.value.outcomes.accepts / activeAttempts.value) * 100);
 });
 
 function versionRateText(ver) {
@@ -598,9 +625,11 @@ async function doResetToDefault() {
 async function doRefreshSkill() {
   if (refreshing.value || skillLocked.value) return;
   refreshing.value = true;
+  refreshMessage.value = '';
   try {
-    await apiRefreshSkill(props.modelId, correctionNote.value.trim());
-    correctionNote.value = '';
+    const { refresh } = await apiRefreshSkill(props.modelId, correctionNote.value.trim());
+    if (refresh?.updated) correctionNote.value = '';
+    refreshMessage.value = refresh?.updated ? 'Skill updated.' : (REFRESH_MESSAGES[refresh?.reason] ?? '');
     // Reload via loadSkill to pick up updated skill text AND auto-notes written to model config.
     skillData.value  = await loadSkill(props.modelId).catch(() => skillData.value);
     localNotes.value = (skillData.value?.notes ?? []).map(n => ({ ...n }));

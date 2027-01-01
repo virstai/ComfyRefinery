@@ -184,3 +184,21 @@ test('minimaxh3 default skill teaches the official brief format and the static-c
   assert.match(text, /<d>\[English\]/);
   assert.ok(!text.includes('[0s-2s]'), 'old beat syntax gone');
 });
+
+test('getSummary returns the default for a model that has no skill file yet', () => {
+  assert.ok(skills.getSummary('brand-new', 'anima').includes('baseline for anima'));
+});
+
+test('getSummary with learned: false ignores learned versions', () => {
+  skills.record('m-off', 'Off', 'sd15', 'ACCEPT');
+  skills.setSkill('m-off', 'Learned text.');
+  assert.ok(skills.getSummary('m-off', 'sd15').includes('Learned text.'));
+  const off = skills.getSummary('m-off', 'sd15', { learned: false });
+  assert.ok(off.includes('Danbooru') && !off.includes('Learned text.'));
+});
+
+test('the model\'s current architecture wins over the one in the skill file', () => {
+  skills.record('m-arch', 'Arch', 'sd15', 'ACCEPT');
+  assert.equal(skills.get('m-arch', 'flux').defaultSkill, skills.getDefaultSkill('flux'));
+  assert.ok(skills.getSummary('m-arch', 'flux').includes('baseline for flux'));
+});

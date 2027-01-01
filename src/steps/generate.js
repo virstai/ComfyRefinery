@@ -111,7 +111,7 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   const { userPrompt, modelConfig, skillId, cfg } = ctx;
   const { architecture } = modelConfig;
   const archDefaults = getDefaults(architecture, modelConfig);
-  const skillSummary = cfg.skillRefinement !== false ? skills.getSummary(skillId) : null;
+  const skillSummary = skills.getSummary(skillId, modelConfig.architecture, { learned: cfg?.skillRefinement !== false });
   const notesSummary = buildNotesSummary(modelConfig.notes);
   const modelContext = combineContext(skillSummary, notesSummary);
 
@@ -368,7 +368,7 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
 // Return the LLM review messages for this iteration.
 function reviewMessages(stepDef, prepareResult, ctx, imageBase64, previousIterations) {
   const { userPrompt, modelConfig, skillId, cfg } = ctx;
-  const skillSummary = cfg?.skillRefinement !== false ? skills.getSummary(skillId) : null;
+  const skillSummary = skills.getSummary(skillId, modelConfig.architecture, { learned: cfg?.skillRefinement !== false });
   const notesSummary = buildNotesSummary(modelConfig.notes);
   const modelContext = combineContext(skillSummary, notesSummary);
   return buildReviewMessages(

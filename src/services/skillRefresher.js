@@ -15,23 +15,30 @@ function genId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2);
 }
 
+// Recorded image attempts the active version needs before an update without a note.
+const MIN_ATTEMPTS = 10;
+
+// Returns { updated: true } or { updated: false, reason } so a manual refresh can
+// tell the user why nothing changed. Reasons: 'locked', 'too_few', 'reverted'.
 async function refreshSkill(modelId, modelLabel, arch, correctionNote = '') {
-  const cfg  = config.load();
-  const data = skills.get(modelId);
-  if (!data) return;
+  const cfg = config.load();
+  // A note is enough to write a first skill for a model that has no file yet.
+  if (correctionNote) skills.ensure(modelId, modelLabel, arch);
+  const data = skills.get(modelId, arch);
+  if (!data) return { updated: false, reason: 'too_few' };
 
   // Lock is absolute — cannot refresh when locked (manual or auto).
-  if (data.skillLocked) return;
+  if (data.skillLocked) return { updated: false, reason: 'locked' };
 
   const activeVer     = (data.versions ?? []).find(v => v.id === data.activeVersionId);
   const activeSessions = activeVer ? (activeVer.outcomes.accepts + activeVer.outcomes.rejects) : 0;
 
-  // Minimum data guard: need ≥10 sessions on the active version unless user supplied a note.
-  if (activeSessions < 10 && !correctionNote) return;
+  // Minimum data guard, unless the user supplied a note.
+  if (activeSessions < MIN_ATTEMPTS && !correctionNote) return { updated: false, reason: 'too_few' };
 
   // Regression guard: if active version is meaningfully worse than its predecessor, auto-revert
   // and lock so the user can review before any further updates.
-  if (!correctionNote && activeVer && activeSessions >= 10) {
+  if (!correctionNote && activeVer && activeSessions >= MIN_ATTEMPTS) {
     const byDate = [...(data.versions ?? [])].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
     const prevVer = byDate.find(v => v.id !== data.activeVersionId);
     if (prevVer) {
@@ -43,7 +50,7 @@ async function refreshSkill(modelId, modelLabel, arch, correctionNote = '') {
           skills.activateVersion(modelId, prevVer.id);
           skills.setLocked(modelId, true);
           console.log(`[skills] auto-reverted ${modelId}: active ${Math.round(activeRate * 100)}% vs prev ${Math.round(prevRate * 100)}% (>20pp drop)`);
-          return;
+          return { updated: false, reason: 'reverted' };
         }
       }
     }
@@ -60,7 +67,8 @@ async function refreshSkill(modelId, modelLabel, arch, correctionNote = '') {
   const pendingEnforce  = autoNotes.filter(n => !n.enabled && n.type === 'enforce').map(n => n.text);
   const pendingBlacklist = autoNotes.filter(n => !n.enabled && n.type === 'blacklist').flatMap(n => n.words ?? []);
 
-  const currentSkill = activeVer?.skill ?? null;
+  // Start from the built-in default so the first learned skill builds on it.
+  const currentSkill = activeVer?.skill ?? data.defaultSkill;
 
   const userContent =
     `Model: ${modelLabel} (architecture: ${arch})\n\n` +
@@ -145,6 +153,7 @@ async function refreshSkill(modelId, modelLabel, arch, correctionNote = '') {
   }
 
   console.log(`[skills] updated skill for ${modelId}${correctionNote ? ' (manual correction)' : ''}`);
+  return { updated: true };
 }
 
-module.exports = { refreshSkill, LOCAL_PREAMBLE };
+module.exports = { refreshSkill, MIN_ATTEMPTS, LOCAL_PREAMBLE };

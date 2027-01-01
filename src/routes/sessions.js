@@ -6,7 +6,7 @@ const config    = require('../services/config');
 const comfyui   = require('../services/comfyui');
 const llm       = require('../services/llm');
 const skills    = require('../services/skills');
-const { refreshSkill } = require('../services/skillRefresher');
+const { refreshSkill, MIN_ATTEMPTS } = require('../services/skillRefresher');
 const { architectures, archMeta, archVariants, getDefaults } = require('../workflows');
 const loraRegistry = require('../services/loraRegistry');
 
@@ -93,19 +93,24 @@ router.delete('/models/:id', (req, res) => {
 
 // ── Skill registry ─────────────────────────────────────────────────────────────
 
+// What the UI shows for a model's skill. Every skill route answers with this, so
+// the built-in default is always part of the response, skill file or not.
+function skillView(modelId) {
+  const model = config.load().models?.[modelId];
+  const arch  = model?.architecture ?? null;
+  return {
+    ...(skills.get(modelId, arch) ?? { defaultSkill: skills.getDefaultSkill(arch) }),
+    notes:        model?.notes ?? [],
+    minAttempts:  MIN_ATTEMPTS,
+    autoLearns:   !archMeta[arch]?.videoArch, // video steps record no outcomes
+  };
+}
+
 // GET /api/sessions/skills/:modelId
-router.get('/skills/:modelId', (req, res) => {
-  const cfg   = config.load();
-  const model = cfg.models?.[req.params.modelId];
-  const notes = model?.notes ?? [];
-  const data  = skills.get(req.params.modelId);
-  if (data) return res.json({ ...data, notes });
-  // No skill file yet — return a shell with the architecture default so the UI can show it.
-  const arch = model?.architecture ?? null;
-  res.json({ defaultSkill: skills.getDefaultSkill(arch) ?? null, notes });
-});
+router.get('/skills/:modelId', (req, res) => res.json(skillView(req.params.modelId)));
 
 // POST /api/sessions/skills/:modelId/refresh
+// `refresh` in the answer says whether the skill changed, and if not, why.
 router.post('/skills/:modelId/refresh', async (req, res) => {
   const { note = '' } = req.body;
   const cfg = config.load();
@@ -117,8 +122,8 @@ router.post('/skills/:modelId/refresh', async (req, res) => {
   if (skillData?.skillLocked) return res.status(400).json({ error: 'Skill is locked. Unlock it before refreshing.' });
 
   try {
-    await refreshSkill(req.params.modelId, modelConfig.label, modelConfig.architecture ?? 'unknown', note.trim());
-    res.json(skills.get(req.params.modelId) ?? {});
+    const refresh = await refreshSkill(req.params.modelId, modelConfig.label, modelConfig.architecture ?? 'unknown', note.trim());
+    res.json({ ...skillView(req.params.modelId), refresh });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -139,7 +144,7 @@ router.patch('/skills/:modelId/notes', (req, res) => {
 router.post('/skills/:modelId/versions/:versionId/activate', (req, res) => {
   const data = skills.activateVersion(req.params.modelId, req.params.versionId);
   if (!data) return res.status(404).json({ error: 'Version not found' });
-  res.json(data);
+  res.json(skillView(req.params.modelId));
 });
 
 // DELETE /api/sessions/skills/:modelId/versions/:versionId
@@ -147,7 +152,7 @@ router.delete('/skills/:modelId/versions/:versionId', (req, res) => {
   try {
     const data = skills.deleteVersion(req.params.modelId, req.params.versionId);
     if (!data) return res.status(404).json({ error: 'Version not found' });
-    res.json(data);
+    res.json(skillView(req.params.modelId));
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
@@ -155,16 +160,18 @@ router.delete('/skills/:modelId/versions/:versionId', (req, res) => {
 
 // PATCH /api/sessions/skills/:modelId/lock
 router.patch('/skills/:modelId/lock', (req, res) => {
+  const model = config.load().models?.[req.params.modelId];
+  if (model) skills.ensure(model.id, model.label, model.architecture);
   const data = skills.setLocked(req.params.modelId, req.body.locked);
   if (!data) return res.status(404).json({ error: 'Skill not found' });
-  res.json(data);
+  res.json(skillView(req.params.modelId));
 });
 
 // POST /api/sessions/skills/:modelId/reset — revert to default skill
 router.post('/skills/:modelId/reset', (req, res) => {
   const data = skills.activateVersion(req.params.modelId, null);
   if (!data) return res.status(404).json({ error: 'Skill not found' });
-  res.json(skills.get(req.params.modelId));
+  res.json(skillView(req.params.modelId));
 });
 
 // ── LoRA registry ──────────────────────────────────────────────────────────────

@@ -61,7 +61,7 @@ field only when the pack is present; `config.saveModel` drops `auto` entries. Qu
 nodes when the pack is missing fails with a clear error. Intended use: keep the UNet on the compute GPU and
 push text encoder / VAEs to a second card or CPU so the UNet and its activations get the whole card.
 
-**Workflow** (`cfg.workflows[id]`) — the driver. Owns skill + notes, gen params,
+**Workflow** (`cfg.workflows[id]`) — the driver. Owns gen params,
 reference strategy, ordered steps, per-step review. **Active-selected entity.**
 ```jsonc
 {
@@ -149,7 +149,7 @@ The WorkflowEditor exposes both as a single **Image inputs** mode dropdown — t
 
 Back-compat: old `{ none, one, many }` format is read transparently.
 
-Skill + notes live in `data/skills/<workflowId>.json`, keyed by workflow ID.
+Skills live in `data/skills/<modelId>.json`, keyed by model ID; notes live on the model in `config.json`.
 
 ### Session data model
 ```jsonc
@@ -263,7 +263,7 @@ skipReview?(stepDef)                                   // optional; true → no 
 `skipReview` is an optional export: when it returns `true` for a step def, the LLM review is skipped and the iteration auto-ACCEPTs (used by deterministic model-type upscales, where re-running after a rejection could never change the result). Human review, if configured, still applies.
 
 `ctx` shape: `{ userPrompt, modelConfig, skillId, inputImage, chainedInputRef, references, cfg, signal }`.
-- `skillId` = `session.workflowId`
+- `skillId` = the step's model id
 - `inputImage` = previous step's output URL (step chaining)
 - `chainedInputRef` = re-uploaded ComfyUI input ref of `inputImage`; used as init-image at denoise 0.5 (`stepDef.params.chainDenoise` to override)
 - `references` = `[{ filename, subfolder, type }]` (user-uploaded refs)
@@ -327,14 +327,16 @@ Always split-load: `UNETLoader` + `CLIPLoader(type:"flux2")` + `VAELoader`.
 `comfyui.waitForCompletion` handles `execution_interrupted` — the `prompt_id` check is lenient (accepts messages without `prompt_id` for older ComfyUI compatibility). After a WebSocket drop it reconnects with backoff; once back online it checks `/queue` and `/history` for the prompt and fails with "ComfyUI lost the job" if neither knows it (a ComfyUI crash/restart mid-job used to hang the pipeline forever). On boot, `server.js` marks any session still `running` as `error` — its pipeline died with the previous process.
 
 ### Skill / notes system
-`data/skills/<workflowId>.json` — per-workflow knowledge base.
+`data/skills/<modelId>.json` — per-model skill versions + outcomes. A version with `skill: null` only counts results for the built-in default (`DEFAULT_SKILLS` in `skills.js`).
+
+Always pass the architecture to `skills.getSummary()`: new models have no file yet. With `cfg.skillRefinement === false` ("Learn from results" in the UI) learned versions are ignored and the default is used.
 
 Notes have `auto: bool` and `enabled: bool`:
 - **User notes** (`auto: false`) — created manually; never touched by AI.
 - **AI notes** (`auto: true, enabled: false`) — AI suggestions; disabled by default; user must enable.
 - **Locked notes** (`auto: true, enabled: true`) — user-approved; AI cannot remove or overwrite.
 
-`skillRefresher.js` runs after each session and on manual refresh:
+`skillRefresher.js` runs after each session (acts once the active version has `MIN_ATTEMPTS` results) and on manual refresh (a note skips that minimum):
 - Updates the SKILL text freely.
 - Adds/replaces disabled auto notes from ENFORCE / BLACKLIST sections.
 - Locked (enabled) notes are always preserved verbatim.
@@ -434,7 +436,7 @@ src/
   services/
     config.js         — load/save, model + workflow CRUD, activeWorkflow()
     db.js             — session persistence (JSON files in data/sessions/)
-    skills.js         — skill/notes read/write (data/skills/<workflowId>.json)
+    skills.js         — skill read/write (data/skills/<modelId>.json) + built-in defaults
     skillRefresher.js — LLM-driven skill synthesis; locked notes preserved
     llm.js            — provider router
     modelHandoff.js   — withLlm / withComfy: the two sides never run at once, and a switch unloads the side used last. llm.chat/chatStream and comfyui.generate/generateVideo already go through it; don't nest them. Failures are `warning` events, never errors
@@ -499,7 +501,7 @@ ui/src/
 data/
   config.json         — models, workflows, activeWorkflow, global settings
   sessions/*.json     — one file per session
-  skills/*.json       — one file per workflow id
+  skills/*.json       — one file per model id
 ```
 
 ---

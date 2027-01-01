@@ -60,8 +60,8 @@
         <span class="hint"> — LLM reviews each generated image and retries on rejection</span>
       </label>
       <label class="checkbox-label">
-        <input type="checkbox" v-model="form.skillRefinement"> Skill refinement
-        <span class="hint"> — LLM updates the model skill after each session</span>
+        <input type="checkbox" v-model="form.skillRefinement"> Learn from results
+        <span class="hint"> — LLM improves each model's skill from accepted and rejected images. Off: the built-in default is always used</span>
       </label>
       <label class="checkbox-label">
         <input type="checkbox" v-model="form.llmExtras"> Vision guidance &amp; LoRA selection
