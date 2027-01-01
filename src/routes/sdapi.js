@@ -166,7 +166,7 @@ async function fetchBase64(host, imageUrl) {
 
 async function handleGenerationRequest(req, res) {
   const cfg = config.load();
-  if (!cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured.' });
+  if (config.needsLlm(cfg) && !cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured.' });
 
   const {
     prompt            = '',
@@ -292,7 +292,7 @@ async function handleGenerationRequest(req, res) {
         }, { once: true });
 
         for (let i = 0; i < total; i++) {
-          const iterSeed      = seed !== -1 ? Number(seed) + i : undefined;
+          const iterSeed      = Number(seed ?? -1) >= 0 && seed !== '' ? Number(seed) + i : undefined;
           const iterOverrides = iterSeed != null ? { ...overrides, seed: iterSeed } : overrides;
 
           const runRes = await longFetch(`http://${host}/api/generate/run`, {
@@ -326,7 +326,7 @@ async function handleGenerationRequest(req, res) {
             images.push(await fetchBase64(host, runResult.imageUrl));
             lastImageUrl = runResult.imageUrl;
           }
-          seeds.push(iterSeed ?? -1);
+          seeds.push(runResult.seed ?? iterSeed ?? -1);
         }
 
         return { images, seeds, outputImageUrl: lastImageUrl };

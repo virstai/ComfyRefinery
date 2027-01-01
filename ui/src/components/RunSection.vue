@@ -4,9 +4,10 @@
       <!-- Left: step grids -->
       <div class="pipeline-grids">
         <!-- Status box -->
-        <div v-if="status" id="status-bar">
+        <div v-if="status || sessionTime" id="status-bar">
           <span id="status-text">{{ status }}</span>
           <span v-if="iterBadge" id="iteration-badge">{{ iterBadge }}</span>
+          <span v-if="sessionTime" class="run-time" :title="TIME_HINT">Total {{ sessionTime }}</span>
         </div>
         <div
           v-for="step in steps"
@@ -16,6 +17,7 @@
           <div :class="['step-label', `type-${step.type}`]">
             <span class="step-type-badge">{{ step.type }}</span>
             {{ step.label || step.type }}
+            <span v-if="stepTime(step)" class="run-time" :title="TIME_HINT">{{ stepTime(step) }}</span>
             <span v-if="canRerun" class="step-actions">
               <button class="step-action-btn" :title="step.type === 'video' ? 'New take using the previous step\'s selected image — nothing else is regenerated' : 'Generate a fresh variant of just this step — later steps are not run'" @click.stop="rerunFrom(sessionId, step.index, step.index)">↻ Redo</button>
               <button v-if="step.index < steps.length - 1" class="step-action-btn" title="Regenerate this step from scratch, then run everything after it. To reuse an existing image instead, click it and press “Use for … step”." @click.stop="rerunFrom(sessionId, step.index)">▶ From here</button>
@@ -86,7 +88,8 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { sumTimings, timingText } from '../timing.js';
 import IterationCard from './IterationCard.vue';
 import DetailPane   from './DetailPane.vue';
 import { genState, rerunFrom, setStepSteering } from '../stores/generate.js';
@@ -107,6 +110,21 @@ const props = defineProps({
   sessionId: { type: String,  default: null },
   running:   { type: Boolean, default: false },
 });
+
+// ── Times ─────────────────────────────────────────────────────────────────────
+const TIME_HINT = 'Time spent generating, all tries included. Loading a model counts towards the side that loads it. Waiting for your review does not count.';
+
+const now = ref(Date.now());
+let ticker = null;
+watch(() => props.running, on => {
+  clearInterval(ticker);
+  if (on) { now.value = Date.now(); ticker = setInterval(() => { now.value = Date.now(); }, 1000); }
+}, { immediate: true });
+onBeforeUnmount(() => clearInterval(ticker));
+
+const timeOf      = iterations => timingText(sumTimings(iterations, props.running ? now.value : null));
+const stepTime    = step => timeOf(step.iterations);
+const sessionTime = computed(() => timeOf(props.steps.flatMap(s => s.iterations)));
 
 const detailPane = ref(null);
 const pinnedKey  = ref(null); // { stepIndex, iterN } or null
@@ -208,6 +226,15 @@ watch(
   border-radius: 2px;
   transition: width 0.3s;
 }
+
+.run-time {
+  font-size: 11px;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--muted);
+}
+#status-bar .run-time { margin-left: auto; text-align: right; }
 
 .step-actions {
   margin-left: auto;

@@ -3,7 +3,7 @@
 const skills = require('../services/skills');
 const agent  = require('../services/agent');
 const { buildWorkflow: buildArchWorkflow, getDefaults, archMeta } = require('../workflows');
-const { parsePromptResponse } = require('../lib/parsers');
+const { parsePromptResponse, REVIEW_FORMAT } = require('../lib/parsers');
 const { LOCAL_PREAMBLE } = require('../services/skillRefresher');
 const pose = require('../services/pose');
 const { catalogForArch, alwaysOnSection, addLoraTool, requestPoseTool, mergeLoras } = require('../lib/loraTools');
@@ -94,9 +94,7 @@ function buildReviewMessages(userPrompt, prompt, architecture, previousIteration
         `You are reviewing a generated image for a ${architecture.toUpperCase()} model in ComfyUI. ` +
         `Look at the attached image and assess whether it satisfies the original description. ` +
         `If rejecting, diagnose specifically what is wrong: content issues, missing elements, or wrong style.${iterContext}${skillNote}\n\n` +
-        `You must always end your response with exactly these two lines — no exceptions:\n` +
-        `VERDICT: ACCEPT or REJECT\n` +
-        `DIAGNOSIS: one sentence on the main issue (or "looks good")`,
+        REVIEW_FORMAT,
     },
     {
       role: 'user',
@@ -178,7 +176,11 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   const result = await agent.run(cfg, messages, tools, { onToken, signal: ctx.signal });
   warnings.push(...result.warnings);
 
-  const prompt = parsePromptResponse(result.text);
+  let prompt = parsePromptResponse(result.text);
+  if (!prompt) {
+    prompt = userPrompt;
+    warnings.push('The LLM returned no prompt, so your own text was used.');
+  }
   const loras  = mergeLoras(alwaysOn, llmChosen);
   const wantsPose = poseMode === 'always' || poseState.wantsPose;
   // Fall back to the raw user description (never the styled prompt — style
@@ -227,6 +229,7 @@ async function prePass(stepDef, prepResult, ctx, hooks = {}) {
     poseDescription: prepResult.poseDescription,
     width:  prepResult.params.width,
     height: prepResult.params.height,
+    seed:   prepResult.params.seed,
     onProgress: hooks.onProgress,
     signal: ctx.signal,
   });

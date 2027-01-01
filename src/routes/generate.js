@@ -14,6 +14,7 @@ const { refreshSkill } = require('../services/skillRefresher');
 const steps   = require('../steps');
 const { archMeta } = require('../workflows');
 const { parseReview } = require('../lib/parsers');
+const { createTimer } = require('../services/timing');
 
 const sessions           = new Map(); // active sessions (in-memory cache)
 const pendingReviews     = new Map(); // `${sessionId}:${stepIndex}` → { resolve, reject }
@@ -55,6 +56,15 @@ function waitForAcceptanceGrace(key, seconds) {
   });
 }
 
+// The seed for the next render: random unless one was set. With a set seed, a retry that
+// would repeat an earlier render of this run (same prompt) counts up instead.
+function pickSeed(fixed, prompt, earlier) {
+  if (fixed == null) return Math.floor(Math.random() * 2 ** 32);
+  let seed = Number(fixed);
+  while (earlier.some(it => it.seed === seed && it.prompt === prompt)) seed++;
+  return seed;
+}
+
 // ── Step execution ────────────────────────────────────────────────────────────────
 
 async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg, res, isKilled = () => false) {
@@ -73,6 +83,7 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
   emit(res, 'step', { index: stepIndex, type: stepDef.type, label: stepData.label, total: session.steps.length });
   console.log(`[${tag}] step ${stepIndex} (${stepDef.type}: ${stepData.label}) maxIter=${maxNewIter}`);
 
+  const firstNew   = stepData.iterations.length;
   let accepted     = false;
   let continueLoop = true;
 
@@ -82,15 +93,16 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
     for (let i = 0; i < maxNewIter && !accepted; i++) {
       if (isKilled()) throw new Error('Generation stopped by user');
       const iterNum = stepData.iterations.length + 1;
+      const timer   = createTimer();
 
       // ── Phase 1: prepare ──────────────────────────────────────────
       emit(res, 'phase', { step: stepIndex, phase: 'prompt_building', iteration: iterNum });
       console.log(`[${tag}] step ${stepIndex} iter ${iterNum}: preparing…`);
 
-      const prepResult = await stepType.prepare(stepDef, ctx, stepData.iterations, token => {
+      const prepResult = await timer.measure('prompt', () => stepType.prepare(stepDef, ctx, stepData.iterations, token => {
         emit(res, 'token', { step: stepIndex, iteration: iterNum, phase: 'prompt', token });
         process.stdout.write(token);
-      });
+      }));
       process.stdout.write('\n');
 
       if (isKilled()) throw new Error('Generation stopped by user');
@@ -107,17 +119,25 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
         emit(res, 'warning', { step: stepIndex, iteration: iterNum, message: w });
       }
 
+      // Pick the sampling seed here (instead of inside the arch builder) so it
+      // can be recorded on the iteration for reproducibility.
+      if (prepResult.params && typeof prepResult.params === 'object') {
+        prepResult.params.seed = pickSeed(
+          prepResult.params.seed ?? stepDef.params?.seed, prepResult.prompt, stepData.iterations.slice(firstNew),
+        );
+      }
+
       // ── Phase 1.5: pre-pass (pose ControlNet) ─────────────────────
       // A wanted-but-failed pose throws here and fails the step: a workflow
       // that asked for pose control must not silently generate without it.
       if (typeof stepType.prePass === 'function') {
-        const pre = await stepType.prePass(stepDef, prepResult, ctx, {
+        const pre = await timer.measure('pose', () => stepType.prePass(stepDef, prepResult, ctx, {
           onStart: () => {
             emit(res, 'phase', { step: stepIndex, phase: 'posing', iteration: iterNum });
             console.log(`[${tag}] step ${stepIndex} iter ${iterNum}: generating pose guide…`);
           },
           onProgress: pct => emit(res, 'progress', { step: stepIndex, iteration: iterNum, pct }),
-        });
+        }));
         if (isKilled()) throw new Error('Generation stopped by user');
         if (pre?.poseImageUrl) {
           emit(res, 'pose', { step: stepIndex, iteration: iterNum, url: pre.poseImageUrl });
@@ -128,14 +148,8 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
       emit(res, 'phase', { step: stepIndex, phase: 'generating', iteration: iterNum });
       console.log(`[${tag}] step ${stepIndex} iter ${iterNum}: queuing ComfyUI job…`);
 
-      // Pick the sampling seed here (instead of inside the arch builder) so it
-      // can be recorded on the iteration for reproducibility.
-      if (prepResult.params && typeof prepResult.params === 'object' && prepResult.params.seed == null) {
-        prepResult.params.seed = Math.floor(Math.random() * 2 ** 32);
-      }
-
       const workflow = stepType.buildComfyWorkflow(stepDef, prepResult, ctx);
-      const { images } = await comfyui.generate(
+      const { images } = await timer.measure('generate', () => comfyui.generate(
         workflow,
         pct => {
           emit(res, 'progress', { step: stepIndex, iteration: iterNum, pct });
@@ -143,7 +157,7 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
         },
         previewUrl => emit(res, 'preview', { step: stepIndex, iteration: iterNum, url: previewUrl }),
         { signal: ctx.signal },
-      );
+      ));
       process.stdout.write('\n');
 
       if (isKilled()) throw new Error('Generation stopped by user');
@@ -162,7 +176,7 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
       // Generate steps also skip review on the last allowed iteration:
       // reviewing when no further retry is possible is wasteful.
       const isLastIteration = i === maxNewIter - 1;
-      let verdict, diagnosis;
+      let verdict, diagnosis, reviewText;
       if (stepType.skipReview?.(stepDef) || !reviewEnabled) {
         verdict   = 'ACCEPT';
         diagnosis = !reviewEnabled ? 'review disabled in settings' : 'deterministic step — review skipped';
@@ -172,30 +186,43 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
         diagnosis = 'last iteration — review skipped';
         console.log(`[${tag}] step ${stepIndex} iter ${iterNum}: review skipped (last iteration)`);
       } else {
-        emit(res, 'phase', { step: stepIndex, phase: 'reviewing', iteration: iterNum });
-        console.log(`[${tag}] step ${stepIndex} iter ${iterNum}: reviewing…`);
-
         // Fetch image as base64 for vision review
         const imgRes = await fetch(imgFetchUrl);
         if (!imgRes.ok) throw new Error(`Failed to fetch image for review: ${imgRes.status}`);
         const imageBase64 = Buffer.from(await imgRes.arrayBuffer()).toString('base64');
 
         const reviewMsgs = stepType.reviewMessages(stepDef, prepResult, ctx, imageBase64, stepData.iterations);
-        const reviewRaw  = await llm.chatStream(cfg, reviewMsgs, token => {
-          emit(res, 'token', { step: stepIndex, iteration: iterNum, phase: 'review', token });
-          process.stdout.write(token);
-        }, { signal: ctx.signal });
-        process.stdout.write('\n');
+        const instructions = reviewMsgs.map(m => m.content).join('\n');
+        let review;
+        // An answer without a verdict gets one more try.
+        for (let attempt = 1; attempt <= 2 && !review?.readable; attempt++) {
+          emit(res, 'phase', { step: stepIndex, phase: 'reviewing', iteration: iterNum });
+          console.log(`[${tag}] step ${stepIndex} iter ${iterNum}: reviewing…${attempt > 1 ? ' (again: no verdict in the answer)' : ''}`);
+          const reviewRaw = await timer.measure('review', () => llm.chatStream(cfg, reviewMsgs, token => {
+            emit(res, 'token', { step: stepIndex, iteration: iterNum, phase: 'review', token });
+            process.stdout.write(token);
+          }, { signal: ctx.signal }));
+          process.stdout.write('\n');
 
-        if (isKilled()) throw new Error('Generation stopped by user');
-        ({ verdict, diagnosis } = parseReview(reviewRaw));
+          if (isKilled()) throw new Error('Generation stopped by user');
+          review = parseReview(reviewRaw, instructions);
+        }
+        ({ verdict, diagnosis, text: reviewText } = review);
+        if (!review.readable) {
+          const message = 'The image review gave no ACCEPT or REJECT, even when asked twice, so the image counts as rejected.';
+          (prepResult.warnings ??= []).push(message);
+          emit(res, 'warning', { step: stepIndex, iteration: iterNum, message });
+        }
       }
       console.log(`[${tag}] step ${stepIndex} iter ${iterNum}: verdict=${verdict} — ${diagnosis}`);
-      emit(res, 'review', { step: stepIndex, iteration: iterNum, verdict, diagnosis,
+      const timings = timer.result();
+      emit(res, 'review', { step: stepIndex, iteration: iterNum, verdict, diagnosis, timings,
+        ...(reviewText ? { review: reviewText } : {}),
+        ...(prepResult.params?.seed != null ? { seed: prepResult.params.seed } : {}),
         ...(prepResult.loras?.length ? { loras: prepResult.loras } : {}),
         ...(prepResult.poseImageUrl  ? { poseUsed: true }          : {}) });
 
-      const iteration = { prompt: prepResult.prompt, imageUrl, verdict, diagnosis };
+      const iteration = { prompt: prepResult.prompt, imageUrl, verdict, diagnosis, timings };
       if (prepResult.params?.seed != null) iteration.seed = prepResult.params.seed;
       if (prepResult.loras?.length) iteration.loras = prepResult.loras;
       if (prepResult.poseImageUrl) {
@@ -307,13 +334,14 @@ async function runVideoStep(stepDef, stepIndex, session, ctx, cfg, res, isKilled
 
   // Each run of a video step appends a new take (variant), like image iterations.
   const iterNum = stepData.iterations.length + 1;
+  const timer   = createTimer();
 
   emit(res, 'phase', { step: stepIndex, phase: 'prompt_building', iteration: iterNum });
   console.log(`[${tag}] step ${stepIndex}: building video prompt…`);
 
-  const prepResult = await stepType.prepare(stepDef, ctx, stepData.iterations, token => {
+  const prepResult = await timer.measure('prompt', () => stepType.prepare(stepDef, ctx, stepData.iterations, token => {
     emit(res, 'token', { step: stepIndex, iteration: iterNum, phase: 'prompt', token });
-  });
+  }));
 
   if (isKilled()) throw new Error('Generation stopped by user');
 
@@ -327,17 +355,17 @@ async function runVideoStep(stepDef, stepIndex, session, ctx, cfg, res, isKilled
   console.log(`[${tag}] step ${stepIndex}: queuing video ComfyUI job…`);
   // Pick the seed here (as _runIterativeLoop does) so the take records it.
   prepResult.params = { ...(prepResult.params ?? {}) };
-  if (prepResult.params.seed == null) prepResult.params.seed = Math.floor(Math.random() * 2 ** 32);
+  prepResult.params.seed = pickSeed(prepResult.params.seed ?? stepDef.params?.seed, prepResult.prompt, []);
   const workflow = stepType.buildComfyWorkflow(stepDef, prepResult, ctx);
 
-  const { videos, warning: videoWarning } = await comfyui.generateVideo(
+  const { videos, warning: videoWarning } = await timer.measure('generate', () => comfyui.generateVideo(
     workflow,
     pct => {
       emit(res, 'progress', { step: stepIndex, pct });
       process.stdout.write(`\r[${tag}] step ${stepIndex}: generating ${pct}%   `);
     },
     { signal: ctx.signal },
-  );
+  ));
   process.stdout.write('\n');
 
   if (isKilled()) throw new Error('Generation stopped by user');
@@ -353,13 +381,15 @@ async function runVideoStep(stepDef, stepIndex, session, ctx, cfg, res, isKilled
   const videoUrl = `/api/video?filename=${encodeURIComponent(vid.filename)}&subfolder=${encodeURIComponent(vid.subfolder ?? '')}&type=${encodeURIComponent(vid.type ?? 'output')}`;
   console.log(`[${tag}] step ${stepIndex}: video ready — ${vid.filename}`);
 
-  emit(res, 'video', { step: stepIndex, iteration: iterNum, url: videoUrl });
+  const timings = timer.result();
+  emit(res, 'video', { step: stepIndex, iteration: iterNum, url: videoUrl, seed: prepResult.params.seed, timings });
   stepData.iterations.push({
     prompt:    prepResult.prompt,
     videoUrl,
     seed:      prepResult.params.seed,
     verdict:   'ACCEPT',
     diagnosis: 'video step (no review)',
+    timings,
     ...(prepResult.warnings?.length ? { warnings: [...prepResult.warnings] } : {}),
   });
   stepData.selectedIteration = null;
@@ -466,6 +496,7 @@ async function runPipeline(session, pipelineDef, cfg, res, imageContext = [], op
       sessionId:  session.id,
       prompt:     session.prompt,
       iterations: session.steps.reduce((sum, st) => sum + st.iterations.length, 0),
+      seed:       session.steps.map(stepOutput).find(it => it?.seed != null)?.seed ?? null,
     });
   } catch (err) {
     if (killed) {
@@ -499,7 +530,7 @@ async function runPipeline(session, pipelineDef, cfg, res, imageContext = [], op
     db.saveSession(session);
     res.end();
     // Refresh skill for each unique model used in generate steps (skipped when disabled globally)
-    if (cfg.skillRefinement !== false) {
+    if (cfg.skillRefinement !== false && cfg.llmModel) {
       const seenModelIds = new Set();
       for (const step of pipelineDef) {
         if (step.type !== 'generate' || !step.modelId || seenModelIds.has(step.modelId)) continue;
@@ -515,6 +546,18 @@ async function runPipeline(session, pipelineDef, cfg, res, imageContext = [], op
 }
 
 // ── Route helpers ─────────────────────────────────────────────────────────────────
+
+// A set seed must be usable as is; blank, null and -1 mean random.
+router.use((req, res, next) => {
+  const overrides = req.body?.overrides;
+  if (!overrides || !('seed' in overrides)) return next();
+  const { seed } = overrides;
+  if (seed == null || seed === '' || Number(seed) === -1) delete overrides.seed;
+  else if (!Number.isSafeInteger(Number(seed)) || Number(seed) < 0) {
+    return res.status(400).json({ error: 'The seed must be a whole number of 0 or more.' });
+  } else overrides.seed = Number(seed);
+  next();
+});
 
 // Split request overrides into generation params and per-step review config.
 function splitOverrides(overrides = {}) {
@@ -552,7 +595,8 @@ function buildPipelineFromWorkflow(workflow, genParams, review) {
 // may carry `inputFrom` (a step index) to build on that step's output instead
 // of the immediately preceding step's.
 function sessionPipeline(session, workflow, genParams = {}, review = {}) {
-  return [...buildPipelineFromWorkflow(workflow, genParams, review), ...(session.extraSteps ?? [])];
+  const extra = (session.extraSteps ?? []).map(s => genParams.seed == null ? s : { ...s, params: { ...s.params, seed: genParams.seed } });
+  return [...buildPipelineFromWorkflow(workflow, genParams, review), ...extra];
 }
 
 function buildSessionSteps(pipelineDef, cfg) {
@@ -577,7 +621,7 @@ router.post('/', async (req, res) => {
   try { workflow = config.activeWorkflow(); }
   catch (err) { return res.status(400).json({ error: err.message }); }
 
-  if (!cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured. Set it in Settings first.' });
+  if (config.needsLlm(cfg) && !cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured. Set it in Settings first.' });
 
   const { prompt, references, overrides = {} } = req.body;
   if (!prompt?.trim()) return res.status(400).json({ error: 'prompt is required' });
@@ -611,7 +655,7 @@ router.post('/', async (req, res) => {
 async function resumeSession(req, res, { fromStep = 0, toStep = null } = {}) {
   const cfg = config.load();
 
-  if (!cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured.' });
+  if (config.needsLlm(cfg) && !cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured.' });
 
   const session = sessions.get(req.params.id) ?? db.loadSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
@@ -752,7 +796,7 @@ router.post('/run', async (req, res) => {
     catch (err) { return res.status(400).json({ error: err.message }); }
   }
 
-  if (!cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured. Set it in Settings first.' });
+  if (config.needsLlm(cfg) && !cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured. Set it in Settings first.' });
 
   const { genParams, review: baseReview } = splitOverrides(overrides);
   const review = { ...baseReview };
@@ -816,7 +860,6 @@ router.post('/sessions/:id/select', (req, res) => {
   res.json({ stepIndex, selectedIteration: st.selectedIteration, outputImageUrl: st.outputImageUrl, outputVideoUrl: st.outputVideoUrl });
 });
 
-// POST /api/generate/sessions/:id/refuse-accepted
 // POST /api/generate/sessions/:id/steps — append an ad-hoc step to a session,
 // e.g. "make a video from this image" on a session whose workflow has no video
 // step (an API-driven generate, say). Body:
@@ -880,6 +923,7 @@ router.put('/sessions/:id/steps/:index/steering', (req, res) => {
   res.json({ stepIndex: index, steering: st.steering ?? null });
 });
 
+// POST /api/generate/sessions/:id/refuse-accepted
 router.post('/sessions/:id/refuse-accepted', (req, res) => {
   const session = sessions.get(req.params.id) ?? db.loadSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
@@ -915,7 +959,7 @@ router.post('/sessions/:id/refuse-accepted', (req, res) => {
   res.status(204).end();
 });
 
-// GET /api/generate/events — broadcast SSE stream
+// POST /api/generate/kill { sessionId }
 router.post('/kill', async (req, res) => {
   const { sessionId } = req.body;
   const kill = activeKills.get(sessionId);
@@ -924,6 +968,7 @@ router.post('/kill', async (req, res) => {
   res.json({ ok: true });
 });
 
+// GET /api/generate/events — broadcast SSE stream
 router.get('/events', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', 'Connection': 'keep-alive' });
   res.flushHeaders();

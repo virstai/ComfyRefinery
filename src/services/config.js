@@ -143,4 +143,7 @@ function slugify(str) {
   return str.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || Date.now().toString();
 }
 
-module.exports = { load, save, activeWorkflow, saveWorkflow, deleteWorkflow, saveModel, saveModelNotes, deleteModel, setFileArchTags };
+// The LLM runs during a generation only for these two; with both off no LLM server is needed.
+const needsLlm = cfg => cfg.promptRefinement !== false || cfg.reviewEnabled !== false;
+
+module.exports = { needsLlm, load, save, activeWorkflow, saveWorkflow, deleteWorkflow, saveModel, saveModelNotes, deleteModel, setFileArchTags };

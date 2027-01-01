@@ -7,6 +7,7 @@
 // Unloading is best effort: a failure becomes a warning, never a failed generation.
 
 const { EventEmitter } = require('events');
+const timing = require('./timing');
 
 const events = new EventEmitter(); // 'warning' (message)
 
@@ -183,8 +184,8 @@ function leave() {
 let switching = Promise.resolve();
 
 async function run(side, cfg, fn, signal) {
-  if (!enabled(cfg)) { lastUsed = null; return fn(); }
-  await enter(side, signal);
+  if (!enabled(cfg)) { lastUsed = null; return timing.book(fn); }
+  await timing.book(() => enter(side, signal), 'switching');
   try {
     // Calls that start together on one side share a single unload.
     switching = switching.then(async () => {
@@ -194,9 +195,9 @@ async function run(side, cfg, fn, signal) {
       // After a restart ComfyUI may still hold models from before.
       if (side === LLM && previous !== LLM) await unloadComfy(cfg);
     });
-    await switching;
+    await timing.book(() => switching, 'switching');
     if (signal?.aborted) throw new Error('Stopped');
-    return await fn();
+    return await timing.book(fn);
   } finally {
     leave();
   }

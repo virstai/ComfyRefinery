@@ -3,8 +3,8 @@
 A workflow orchestration layer on top of ComfyUI. Describe what you want, pick a
 **Workflow**, and ComfyRefinery iterates: build prompt → generate → AI reviews →
 optionally pause for human review → repeat until accepted. Workflows are reusable,
-configurable chains of steps (generate → upscale → video → …) that accumulate a learned
-**skill** for each model — a short prompt-engineering guide the LLM uses to improve over time.
+configurable chains of steps (generate → upscale → video → …), and each model builds up a
+**skill** — a short prompt-engineering guide the LLM improves over time.
 
 The prompt builder runs as a tool-calling **agent**: based on the step's settings it can
 pick **LoRAs** from a registry (auto-detected per architecture, with trigger words and
@@ -148,7 +148,7 @@ Open **Workflows** (▶) and click **Add workflow**:
 1. Add a **generate step** and select the Model you just created.
 2. Configure resolution, sampler, and scheduler.
 3. Under **Image inputs**, configure how reference images and (for step 2+) the
-   previous step's output are used — init-image, adapter, tile ControlNet, or ignored.
+   previous step's output are used — init-image, adapter, tile or structural ControlNet, or ignored.
 4. Optionally add an **upscale** or **video** step after the generate step.
 5. Click **Use** to make it the active workflow.
 
@@ -227,9 +227,28 @@ After a session finishes, each step keeps its results and can be revisited:
 - **↻ Redo** (step header) re-runs just that step, appending a new variant/take —
   earlier steps keep their outputs (e.g. keep the generated image, roll new video takes).
 - **▶ From here** re-runs a step *and everything after it*.
-- Click any variant and **Use as step output** (detail pane) to choose which one feeds
-  the next step on the following "From here" run; the effective variant shows an
-  `Output` badge. Navigate variants with the ‹ › arrows or arrow keys.
+- Click any variant to open it. **▶ Use for … step** runs the following steps with it right
+  away; **Mark as step output only** keeps it for the next "From here" run. The variant in
+  use shows an `Output` badge. Navigate variants with the ‹ › arrows or arrow keys.
+
+### Repeating an image: the seed
+
+The **Seed** field next to **Generate** is blank by default, which means a new random seed for
+every image. Type a number, or press **Keep last** (or **Use this seed** on any image), and every
+run, redo and continue uses that seed in all steps until you press **Random**.
+
+The same image needs the same seed, prompt, model and settings. The LLM words the prompt
+differently each time, so turn **Prompt refinement** off to repeat an image exactly. When a
+rejected image is retried with an unchanged prompt, the seed goes up by one, because the same
+seed would only give the same image again. The seed that was used is shown with each image.
+
+### Where the time goes
+
+Each step header shows how long it took, split into **LLM** (writing prompts and reviewing) and
+**ComfyUI** (pose guide and rendering), and the status bar shows the total. Click an image for
+its own times. All tries count; waiting for your review does not. Loading a model counts
+towards the side that loads it, and **switching** is the time spent unloading models or waiting
+for other work when *Unload models when switching* is on.
 
 ---
 
@@ -288,7 +307,7 @@ removes the LLM from the generation loop entirely — only ComfyUI is needed.
 | Feature | Default | What it does when enabled |
 |---|---|---|
 | **Prompt refinement** | on | The LLM rewrites the user's prompt using the model's skill before each generate. When off, the raw prompt is passed directly to ComfyUI with no modification. |
-| **Image review** | on | After each generation the LLM reviews the image and returns a verdict. Rejected iterations retry with a refined prompt. When off, every generation auto-accepts on the first attempt. |
+| **Image review** | on | After each generation the LLM reviews the image and returns a verdict. An answer without a clear verdict is asked for once more, then counts as a rejection. Rejected iterations retry with a refined prompt. When off, every generation auto-accepts on the first attempt. |
 | **Learn from results** | on | The LLM improves each model's skill — a compact prompt-engineering guide — from accepted and rejected images. When off, every model uses its architecture's built-in default skill and no updates are written. |
 | **Vision guidance & LoRA selection** | on | The LLM receives reference images for compositional guidance, and can select LoRAs from the registry via tool calling. When off, references are only used for diffusion (adapter/init-image/tile), and LoRA selection falls back to always-on LoRAs only. |
 
@@ -297,7 +316,7 @@ removes the LLM from the generation loop entirely — only ComfyUI is needed.
 - **All on** — full AI loop: prompt built from skill, image reviewed and retried, skill
   learned over time, LoRAs and references inform the prompt.
 - **Prompt refinement off** — raw user prompt goes to ComfyUI as-is; review still runs
-  (different seed on retry), skill still updated.
+  (a different seed on each retry), skill still updated.
 - **Image review off** — one generation per step, auto-accepted; no LLM review calls.
   Fastest mode when you trust the prompt.
 - **All off** — ComfyUI-only mode. No LLM server required. Prompts pass through
@@ -307,8 +326,8 @@ removes the LLM from the generation loop entirely — only ComfyUI is needed.
 
 When the AI accepts an iteration the result is held for a configurable window. During
 this time a **Refuse** button appears, letting you reject without restarting. After the
-timer the session completes normally. You can also refuse after the session ends — open
-the iteration modal and use **Continue session** to keep iterating.
+timer the session completes normally. You can also refuse after the session ends: click the
+image, press **Refuse acceptance**, then **Continue** to keep iterating.
 
 ---
 
@@ -343,9 +362,8 @@ values, and anything set on the step wins.
 
 Video architectures are used in **video steps** within a workflow. They generate a short
 clip from the final prompt text (T2V), the previous step's output image (I2V), or
-uploaded reference images (R2V, where supported). All video steps run LLM prompt
-refinement with a video-specific system prompt (motion, camera movement, scene dynamics)
-before submitting to ComfyUI. For I2V/R2V, the input image(s) are included in the LLM
+uploaded reference images (R2V, where supported). With **Prompt refinement** on, video
+steps use a video-specific system prompt (motion, camera movement, scene dynamics). For I2V/R2V, the input image(s) are included in the LLM
 prompt to guide motion description. Duration is set in seconds in the workflow editor
 and converted to frames automatically. When the step's width/height are left blank,
 I2V runs match the input image's aspect ratio (fitted to the model's pixel budget) —
@@ -382,13 +400,6 @@ All endpoints under `/api`.
 
 **`POST /api/generate`** — start a new session using the active workflow.
 
-**`POST /api/generate/continue/:id`** — resume an existing session (full re-run).
-
-**`POST /api/generate/rerun/:id`** — partial re-run: body `{ "fromStep": 1, "toStep": 1 }`.
-Runs only steps `fromStep..toStep` (default `toStep` = last), chaining from the kept
-output of the step before `fromStep` (honoring any variant selection). Streams the same
-SSE events, replaying full history first.
-
 ```json
 {
   "prompt": "a cat on the moon",
@@ -396,6 +407,13 @@ SSE events, replaying full history first.
   "overrides": { "width": 1024, "height": 1024 }
 }
 ```
+
+**`POST /api/generate/continue/:id`** — resume an existing session (full re-run).
+
+**`POST /api/generate/rerun/:id`** — partial re-run: body `{ "fromStep": 1, "toStep": 1 }`.
+Runs only steps `fromStep..toStep` (default `toStep` = last), chaining from the kept
+output of the step before `fromStep` (honoring any variant selection). Streams the same
+SSE events, replaying full history first.
 
 **`POST /api/generate/run`** — full per-request control.
 
@@ -414,11 +432,11 @@ SSE events, replaying full history first.
 | `prompt` | yes | Image description |
 | `workflowId` | no | Override active workflow |
 | `references` | no | Array of ComfyUI image refs `[{ filename, subfolder, type }]` |
-| `overrides` | no | Override generation params (`width`, `height`, `steps`, `sampler`, `scheduler`, `cfgScale`, `guidance`, `negativePrompt`, `seed`) — also accepts `maxIterations`, `humanReview`, `acceptanceGracePeriod` to override per-step review |
+| `overrides` | no | Override generation params (`width`, `height`, `steps`, `sampler`, `scheduler`, `cfgScale`, `guidance`, `negativePrompt`, `seed`: blank or -1 = random) — also accepts `maxIterations`, `humanReview`, `acceptanceGracePeriod` to override per-step review |
 | `humanReview` | no | Override human review for this request |
 | `acceptanceGracePeriod` | no | Override grace period in seconds |
 
-All three SSE endpoints emit:
+The SSE endpoints emit:
 
 | Event | Payload |
 |---|---|
@@ -430,17 +448,18 @@ All three SSE endpoints emit:
 | `progress` | `{ step, iteration, pct }` — ComfyUI progress 0–100 |
 | `preview` | `{ step, iteration, url }` — base64 data URL preview frame |
 | `image` | `{ step, iteration, url }` |
-| `video` | `{ step, iteration, url }` — final video URL for a video-step take |
+| `video` | `{ step, iteration, url, seed, timings }` — final video URL for a video-step take |
 | `pose` | `{ step, iteration, url }` — extracted pose skeleton image |
 | `warning` | `{ step, iteration, message }` — non-fatal issue (e.g. unknown LoRA dropped) |
-| `review` | `{ step, iteration, verdict, diagnosis, loras?, poseUsed? }` |
+| `review` | `{ step, iteration, verdict, diagnosis, timings, review?, seed?, loras?, poseUsed? }` — `review` is the reviewer's full answer; `timings` is in ms: `{ prompt?, pose?, generate?, review?, switching?, total }` |
 | `human_review` | `{ step, iteration, aiVerdict, aiDiagnosis }` |
 | `human_verdict` | `{ step, iteration, accepted, feedback }` |
 | `accepted_pending` | `{ step, iteration, gracePeriod, humanReview, maxIterations? }` |
 | `acceptance_refused` | `{ step, iteration }` |
-| `step_complete` | `{ step, imageUrl?, videoUrl?, accepted }` — step finished |
-| `done` | `{ accepted, imageUrl?, videoUrl?, sessionId, prompt, iterations }` |
-| `stopped` | `{ step }` — user-aborted; in-progress step cleared |
+| `step_complete` | `{ step, imageUrl?, videoUrl?, accepted, selectedIteration }` — step finished |
+| `done` | `{ accepted, imageUrl?, videoUrl?, sessionId, prompt, iterations, seed }` |
+| `stopped` | `{ step, keptIterations, selectedIteration }` — stopped by the user; images added by this run of the step are dropped |
+| `history` | `{ step, iteration, … }` — an earlier iteration, replayed when a session resumes |
 | `error` | `{ message }` |
 
 ### Human review
@@ -469,6 +488,15 @@ used. Safe on completed sessions.
 
 Picks which iteration (variant) of a step feeds downstream steps on the next partial
 re-run. Recomputes the step's output URLs; a fresh run of the step clears the selection.
+
+### Adding a video step and steering it
+
+**`POST /api/generate/sessions/:id/steps`** — adds a video step that animates an image of this
+session: `{ "type": "video", "modelId": "…", "inputFrom": 0, "iteration": 2, "steering": "slow push-in" }`.
+Returns `{ "stepIndex": 1 }`; run it with `/rerun`.
+
+**`PUT /api/generate/sessions/:id/steps/:index/steering`** — `{ "steering": "…" }` sets the notes for a
+video step's next take; empty clears them.
 
 ### Kill a running generation
 
@@ -562,6 +590,13 @@ model has learned; it takes priority over inferred patterns. Returns the
 skill record plus `refresh`: `{ "updated": true }`, or `{ "updated": false, "reason": … }` with
 `too_few` (under 10 results and no note) or `reverted` (the last version did worse, so the
 previous one is active again and locked). A locked skill returns an error.
+
+```
+PATCH  /api/sessions/skills/:modelId/lock                        { "locked": true }
+POST   /api/sessions/skills/:modelId/reset                       # back to the built-in default
+POST   /api/sessions/skills/:modelId/versions/:versionId/activate
+DELETE /api/sessions/skills/:modelId/versions/:versionId
+```
 
 ---
 

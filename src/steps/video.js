@@ -209,7 +209,7 @@ async function refineVideoPrompt(cfg, messages, onToken, signal, fallback) {
   try {
     const result = await llm.chatStream(cfg, messages, token => onToken?.(token), { signal });
     const text   = typeof result === 'string' ? result : result.text;
-    return parsePromptResponse(text);
+    return parsePromptResponse(text) || fallback;
   } catch (e) {
     if (e.name === 'AbortError') throw e;
     console.warn('[video] prompt build failed, falling back to raw prompt:', e.message);

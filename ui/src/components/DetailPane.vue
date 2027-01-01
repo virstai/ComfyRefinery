@@ -119,7 +119,21 @@
           <!-- Seed -->
           <div v-if="displayed.iteration.seed != null" class="detail-field">
             <label>Seed</label>
-            <div class="val">{{ displayed.iteration.seed }}</div>
+            <div class="val">
+              {{ displayed.iteration.seed }}
+              <button
+                v-if="genState.seed !== String(displayed.iteration.seed)" class="secondary small" style="margin-left:8px"
+                title="Use this seed for the next runs" @click="genState.seed = String(displayed.iteration.seed)"
+              >Use this seed</button>
+            </div>
+          </div>
+
+          <!-- Time -->
+          <div v-if="displayed.iteration.timings" class="detail-field">
+            <label>Time</label>
+            <div class="val time-rows">
+              <span v-for="r in timingRows(displayed.iteration.timings)" :key="r.label">{{ r.label }} <strong>{{ r.time }}</strong></span>
+            </div>
           </div>
 
           <!-- Applied LoRAs -->
@@ -224,6 +238,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { genState, submitHumanReview, refuseAccepted, selectIteration, rerunFrom, addVideoStep } from '../stores/generate.js';
+import { timingRows } from '../timing.js';
 import { configState } from '../stores/config.js';
 
 const props = defineProps({

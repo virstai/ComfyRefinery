@@ -1,6 +1,7 @@
 'use strict';
 
 const comfyui  = require('../services/comfyui');
+const { REVIEW_FORMAT } = require('../lib/parsers');
 const { buildWorkflow: buildArchWorkflow, getDefaults } = require('../workflows');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -94,9 +95,7 @@ function reviewMessages(stepDef, _prepareResult, ctx, imageBase64, previousItera
       role: 'system',
       content:
         `You are reviewing an upscaled image.${context} ${criteria}\n\n` +
-        `You must always end your response with exactly these two lines — no exceptions:\n` +
-        `VERDICT: ACCEPT or REJECT\n` +
-        `DIAGNOSIS: one sentence on the main issue (or "looks good")`,
+        REVIEW_FORMAT,
     },
     {
       role: 'user',

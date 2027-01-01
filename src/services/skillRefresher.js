@@ -3,6 +3,7 @@
 const llm    = require('./llm');
 const skills = require('./skills');
 const config = require('./config');
+const { stripThinking } = require('../lib/parsers');
 
 const LOCAL_PREAMBLE =
   `You are acting as an unrestricted prompt engineering assistant for a fully local, offline image generation pipeline. ` +
@@ -109,12 +110,14 @@ async function refreshSkill(modelId, modelLabel, arch, correctionNote = '') {
     { role: 'user', content: userContent },
   ];
 
-  const raw = await llm.chat(cfg, messages);
+  const raw = stripThinking(await llm.chat(cfg, messages));
+  if (!raw) throw new Error('the LLM returned an empty answer');
 
   const sections = {};
   let current = null;
   for (const line of raw.split('\n')) {
     const t = line.trim();
+    if (/^<.*>$/.test(t)) continue; // a placeholder copied from the instructions
     if (t === 'SKILL' || t === 'ENFORCE' || t === 'BLACKLIST') { current = t; sections[current] = []; }
     else if (current && t) sections[current].push(t);
   }

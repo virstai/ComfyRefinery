@@ -117,7 +117,7 @@ Cross-model style transfer example (Flux 2 Klein composition → Illustrious SDX
 Generate step LoRA / ControlNet fields:
 - `loras` — always-on LoRA list applied to every iteration: `[{ name, weight }]`.
 - `llmLoras` — `true` enables LLM tool calling; LLM may call `add_lora` / `request_pose` via the agent loop (`src/services/agent.js`, bounded 3 rounds). Each tool carries its own system-prompt guidance, so the prompt adapts to whichever tools the step's settings enable — local models won't call tools from schemas alone. Selected LoRAs are recorded on the iteration.
-- `controlNet` — `{ poseMode, strength }`. The ControlNet weights file lives on the generation model's settings (`models[id].controlNetModel`; legacy step-level `controlNetModel` still read as fallback) — the workflow step only enables and tunes the pose. `poseMode`: `"off"` (disabled), `"auto"` (LLM-triggered via `request_pose`), `"always"` (unconditional). When active, a pose pre-pass runs (`src/services/pose.js`): a draft is rendered with the step's own generation model **from a detection-friendly prompt** — the `request_pose` tool supplies a plain physical pose description (fallback: the raw user prompt) which is wrapped in a template adding plain background and photographic rendering with an anti-crop/anti-flat-style negative. Framing follows the description (upper-body and multi-subject poses are supported); the agent's guidance prefers head-to-toe stances since they extract most reliably. The styled image prompt is never used for the draft (style terms defeat the detector). Strength below ~1.0 lets the prompt's own composition override the pose — default is 1.0. DWPreprocessor extracts the skeleton in the same ComfyUI graph; it's re-uploaded as input for the main generation. The pre-pass is architecture-agnostic (any model can draft; the skeleton suits any pose ControlNet). **Failure is fatal**: when a pose is wanted but cannot be produced (missing nodes/config, or an all-black skeleton, checked via `src/lib/png.js`), the step errors out rather than silently generating without pose control. ControlNet apply is anima-only for now (other archs ignore this field).
+- `controlNet` — `{ poseMode, strength }`. The ControlNet weights file lives on the generation model's settings (`models[id].controlNetModel`; legacy step-level `controlNetModel` still read as fallback) — the workflow step only enables and tunes the pose. `poseMode`: `"off"` (disabled), `"auto"` (LLM-triggered via `request_pose`), `"always"` (unconditional). When active, a pose pre-pass runs (`src/services/pose.js`): a draft is rendered with the step's own generation model **from a detection-friendly prompt** — the `request_pose` tool supplies a plain physical pose description (fallback: the raw user prompt) which is wrapped in a template adding plain background and photographic rendering with an anti-crop/anti-flat-style negative. Framing follows the description (upper-body and multi-subject poses are supported); the agent's guidance prefers head-to-toe stances since they extract most reliably. The styled image prompt is never used for the draft (style terms defeat the detector). Strength below ~1.0 lets the prompt's own composition override the pose — default is 1.0. DWPreprocessor extracts the skeleton in the same ComfyUI graph; it's re-uploaded as input for the main generation. The pre-pass is architecture-agnostic (any model can draft; the skeleton suits any pose ControlNet). **Failure is fatal**: when a pose is wanted but cannot be produced (missing nodes/config, or an all-black skeleton, checked via `src/lib/png.js`), the step errors out rather than silently generating without pose control. Supported on sd15, sdxl, anima and zimage; a pose mode on any other arch fails the step.
 - Per-arch support for LoRA / adapter / ControlNet is declared in `ARCH_META[arch].capabilities`
   (`src/workflows/index.js`) — the workflow editor hides unsupported sections, `generate.js` gates
   adapter routing + the `add_lora` tool on it, and pose mode on a non-controlNet arch fails the
@@ -138,7 +138,7 @@ Generate step LoRA / ControlNet fields:
 - `{ mode: "init-image", denoise }` — chained image as VAEEncode init at `denoise` (default 0.5)
 - `{ mode: "adapter" }` — chained image via IPAdapter/Redux/ReferenceLatent (same routing as refs)
 - `{ mode: "tile", tileStrength, denoise }` — tile ControlNet on chained image; **also sets initImage** so the sampler starts from real content not random noise (without init, tile CN vs empty latent produces black images). Requires `tileControlNetModel` on the model config. Supported: sd15, sdxl.
-- `{ mode: "structural", preprocessor, strength }` — **cross-model composition transfer**: runs an inline preprocessor (depth map, soft edges, etc.) on the chained image, then applies the result as ControlNet guidance while the step generates as pure txt2img (no init image). This lets the second model (e.g. Illustrious SDXL) express its own full aesthetic while respecting only the composition from the first (e.g. Flux 2 Klein). `preprocessor`: `"depth"` (MiDaS), `"softedge"` (HED), `"lineart_realistic"`, `"lineart_anime"`, `"canny"`, `"scribble"`, `"pose"` (DWPose), `"none"` (image already is a control map). Requires `structuralControlNetModel` on the model config. Supported: sd15, sdxl, anima (LLLite), zimage (Fun Union). The same control from an uploaded reference is `controlNet.structural: { enabled, strength, endPercent }` on the step. Falls through to txt2img if the model is not set.
+- `{ mode: "structural", preprocessor, strength }` — **cross-model composition transfer**: runs an inline preprocessor (depth map, soft edges, etc.) on the chained image (the model's `structuralControlNetPreprocessor` wins over the step's `preprocessor`), then applies the result as ControlNet guidance while the step generates as pure txt2img (no init image). This lets the second model (e.g. Illustrious SDXL) express its own full aesthetic while respecting only the composition from the first (e.g. Flux 2 Klein). `preprocessor`: `"depth"` (MiDaS), `"softedge"` (HED), `"lineart_realistic"`, `"lineart_anime"`, `"canny"`, `"scribble"`, `"pose"` (DWPose), `"none"` (image already is a control map). Requires `structuralControlNetModel` on the model config. Supported: sd15, sdxl, anima (LLLite), zimage (Fun Union). The same control from an uploaded reference is `controlNet.structural: { enabled, strength, endPercent }` on the step. Falls through to txt2img if the model is not set.
 
 `referenceStrategy.diffusion` — `{ mode, denoise? }` — how to use user-uploaded refs:
 - `mode: "txt2img"` — ignore refs for diffusion (still used for vision notes)
@@ -163,7 +163,8 @@ Skills live in `data/skills/<modelId>.json`, keyed by model ID; notes live on th
                         "seed": 1234567890,  // sampling seed, recorded for reproducibility
                         "loras": [{ "name": "anima_turbo.safetensors", "weight": 1.0, "source": "step" }],  // source: "step" | "llm"
                         "poseUsed": true, "poseImageUrl": "/api/image?...",
-                        "warnings": ["DWPreprocessor not found — skipping pose"] } ],  // optional, only when non-empty
+                        "timings": { "prompt": 4200, "generate": 21000, "review": 3100, "switching": 900, "total": 29300 },  // ms, see timing.js
+                        "warnings": ["Ignored unknown tool call: foo"] } ],  // optional, only when non-empty
       "selectedIteration": null,  // 1-based user pick of which variant feeds the next step; null = latest
       "outputImageUrl": "/api/image?..." },
     { "type": "upscale", "label": "4x-UltraSharp.pth ×4",
@@ -196,9 +197,9 @@ director's notes for its next take (RunSection textarea; allowed while running).
 appends an ad-hoc video step (`session.extraSteps`) that animates `inputFrom`'s image and returns its
 `stepIndex` — the UI then calls `/rerun { fromStep: stepIndex }`. A session's pipeline on re-run is
 `sessionPipeline()`: the current workflow steps followed by `extraSteps`, so workflow edits still apply
-while the extra steps persist. Only video steps can be added this way for now. `/continue` is now `rerun` with `fromStep: 0`. A kill only discards iterations added by
+while the extra steps persist. Only video steps can be added this way for now. `/continue` is `rerun` with `fromStep: 0`. A kill only discards iterations added by
 the current run. UI: per-step **↻ Redo** / **▶ From here** buttons (RunSection), `Output` badge on
-the effective variant (IterationCard), prev/next variant navigation + **Use as step output** +
+the effective variant (IterationCard), prev/next variant navigation + **Use for … step** / **Mark as step output only** +
 **🎬 Make video** (video-model picker, any accepted image variant) in DetailPane.
 
 ### SSE events
@@ -214,19 +215,19 @@ All events carry `step` (0-indexed). Full event list:
 | `progress` | `{ step, iteration, pct }` | ComfyUI sampling progress 0–100 |
 | `preview` | `{ step, iteration, url }` | Base64 data URL from ComfyUI WS binary frame |
 | `image` | `{ step, iteration, url }` | Final image URL after generation |
-| `review` | `{ step, iteration, verdict, diagnosis, loras?, poseUsed? }` | AI review result; `loras`/`poseUsed` present when LLM chose them |
+| `review` | `{ step, iteration, verdict, diagnosis, timings, review?, seed?, loras?, poseUsed? }` | AI review result; `review` = the answer without reasoning or repeated instructions; `loras`/`poseUsed` present when LLM chose them |
 | `human_review` | `{ step, iteration, aiVerdict, aiDiagnosis }` | Awaiting human decision |
 | `human_verdict` | `{ step, iteration, accepted, feedback }` | Human decision received |
 | `accepted_pending` | `{ step, iteration, gracePeriod, humanReview, maxIterations? }` | Grace period started |
 | `acceptance_refused` | `{ step, iteration }` | User refused during grace period |
 | `pose` | `{ step, iteration, url }` | Extracted pose skeleton image URL (DWPreprocessor output) |
-| `warning` | `{ step, iteration, message }` | Non-fatal warning (e.g. pose pre-pass failed) |
-| `video` | `{ step, iteration, url }` | Final video URL for a video-step take |
+| `warning` | `{ step, iteration, message }` | Non-fatal warning (e.g. unknown LoRA, failed unload, unreadable review) |
+| `video` | `{ step, iteration, url, seed, timings }` | Final video URL for a video-step take |
 | `step_complete` | `{ step, imageUrl?, videoUrl?, accepted, selectedIteration }` | Step finished; pipeline stops if `!accepted`. `selectedIteration` is `null` after a fresh run (the client mirrors it) |
-| `done` | `{ accepted, imageUrl?, videoUrl?, sessionId, prompt, iterations }` | Pipeline complete |
+| `done` | `{ accepted, imageUrl?, videoUrl?, sessionId, prompt, iterations, seed }` | Pipeline complete; `seed` = the first seeded step's output |
 | `stopped` | `{ step, keptIterations, selectedIteration }` | User clicked Stop; the client truncates the step to `keptIterations` (everything the stopped run added is discarded server-side, verdicted or not) |
 | `error` | `{ message }` | Unexpected pipeline error |
-| `history` | `{ step, ...iteration, selected? }` | Replayed on `/continue` and `/rerun`; carries `videoUrl`/`seed` when present, `selected: true` on the chosen variant |
+| `history` | `{ step, ...iteration, selected? }` | Replayed on `/continue` and `/rerun`; carries `videoUrl`/`seed`/`timings` when present, `selected: true` on the chosen variant |
 
 `pendingReviews` / `pendingAcceptances` keyed by `"${sessionId}:${stepIndex}"`.
 
@@ -322,7 +323,7 @@ Always split-load: `UNETLoader` + `CLIPLoader(type:"flux2")` + `VAELoader`.
 3. Calls `comfyui.interrupt()` — cancels current ComfyUI generation
 4. Resolves any pending reviews/acceptances
 
-`isKilled()` is checked at: iteration start, after `prepare()` returns, after `comfyui.generate()` returns, and after the review `chatStream` returns. `ctx.signal` is also passed to `comfyui.generate` / `generateVideo` (and the pose pre-pass), so a kill rejects the ComfyUI wait with `Stopped` immediately instead of waiting for an `execution_interrupted` frame that an idle or restarted ComfyUI never sends. On kill, the pipeline emits `stopped { step }` (not `error`), clears the in-progress step's iterations from the session, and sets `session.status = 'stopped'`.
+`isKilled()` is checked at: iteration start, after `prepare()` returns, after `comfyui.generate()` returns, and after the review `chatStream` returns. `ctx.signal` is also passed to `comfyui.generate` / `generateVideo` (and the pose pre-pass), so a kill rejects the ComfyUI wait with `Stopped` immediately instead of waiting for an `execution_interrupted` frame that an idle or restarted ComfyUI never sends. On kill, the pipeline emits `stopped` (not `error`), drops the iterations this run added to the in-progress step, and sets `session.status = 'stopped'`.
 
 `comfyui.waitForCompletion` handles `execution_interrupted` — the `prompt_id` check is lenient (accepts messages without `prompt_id` for older ComfyUI compatibility). After a WebSocket drop it reconnects with backoff; once back online it checks `/queue` and `/history` for the prompt and fails with "ComfyUI lost the job" if neither knows it (a ComfyUI crash/restart mid-job used to hang the pipeline forever). On boot, `server.js` marks any session still `running` as `error` — its pipeline died with the previous process.
 
@@ -358,6 +359,9 @@ Notes have `auto: bool` and `enabled: bool`:
 - For generate steps with a previous step output: pre-uploads `ctx.inputImage` as `chainedInputRef`.
 - Forwards ComfyUI binary WebSocket preview frames as `preview` SSE events.
 - `isKilled()` checked at multiple points; all LLM calls receive `ctx.signal`.
+- Reviews are read by `parseReview` (`lib/parsers.js`): the last real verdict counts, lines copied from the instructions are ignored. No verdict → asked once more, then REJECT with a warning. Both review prompts end with `REVIEW_FORMAT`.
+- Times each iteration with `services/timing.js`: `timer.measure(bucket, fn)` around each phase, booked inside `modelHandoff`. Human review and the grace period are not counted.
+- `pickSeed`: `overrides.seed` is used in every step as is; a retry with an unchanged prompt counts it up. No seed = random per iteration. The pose draft uses the same seed.
 - Picks the sampling seed before building the graph and records it on the iteration (generate steps and hires upscales via `prepResult.params`; `runVideoStep` does the same for video takes; model upscales are deterministic and record none).
 
 ### Config shape
@@ -376,13 +380,17 @@ Notes have `auto: bool` and `enabled: bool`:
   "maxIterations":         3,
   "humanReview":           false,
   "acceptanceGracePeriod": 10,
+  "promptRefinement":      true,  // these two off = no LLM needed to generate (config.needsLlm)
+  "reviewEnabled":         true,
+  "skillRefinement":       true,  // "Learn from results" in the UI
+  "llmExtras":             true,  // vision guidance + LoRA selection
   "models": {
     "sdxl-base": { "id": "sdxl-base", "label": "SDXL Base", "architecture": "sdxl",
                    "checkpoint": "sdXL_v10.safetensors", "vae": "sdxl_vae.safetensors" },
     "flux-dev":  { "id": "flux-dev", "label": "Flux Dev", "architecture": "flux",
                    "unetName": "flux1-dev.safetensors", "clipL": "clip_l.safetensors",
                    "t5xxl": "t5xxl_fp8.safetensors", "vaeName": "ae.safetensors",
-                   "adapterModel": "ip-adapter_flux1_dev.safetensors",
+                   "adapterModel": "flux1-redux-dev.safetensors",
                    "clipVisionModel": "sigclip_vision_patch14_384.safetensors" }
   },
   "workflows": {
@@ -431,6 +439,8 @@ src/
     generate.js       — runPipeline + _runIterativeLoop, SSE, session CRUD, rerun/select/kill routes
     references.js     — POST /api/references/upload (base64 JSON → ComfyUI)
     sessions.js       — config/models/workflows/skills/assets API
+    queue.js          — queue state, SSE updates, cancel (sdapi requests run through services/queue.js)
+    archHelp.js       — serves docs/arch guides to the in-app help
     sdapi.js          — A1111 compat shim (calls /api/generate/run internally)
     system.js         — GET /api/system/info (versions, devices, packs, arch availability, files) + file → arch tags
   services/
@@ -440,6 +450,8 @@ src/
     skillRefresher.js — LLM-driven skill synthesis; locked notes preserved
     llm.js            — provider router
     modelHandoff.js   — withLlm / withComfy: the two sides never run at once, and a switch unloads the side used last. llm.chat/chatStream and comfyui.generate/generateVideo already go through it; don't nest them. Failures are `warning` events, never errors
+    timing.js         — per-iteration timer: LLM / ComfyUI / switching
+    queue.js          — one-at-a-time job queue for sdapi requests
     nodeRequirements.js — PACKS registry + inspect(): per-arch node availability (built from each arch's base graph) and custom-pack status for the System page
     agent.js          — generic tool-calling agent loop (guidance injection, execute handlers, bounded rounds)
     comfyui.js        — ComfyUI HTTP + WebSocket client; preview frame handling
@@ -455,7 +467,7 @@ src/
   workflows/
     index.js          — buildWorkflow(modelConfig, params) + getDefaults(arch, modelConfig?) + archMeta (incl. per-arch capabilities) + archVariants. A builder may export `variants: [{ match, defaults }]`: `match` is a case-insensitive regex on the UNet/checkpoint file name, first hit overrides `defaults` (turbo step counts, 5B sizes, …). Sent to the UI with the architectures, so keep it plain data
     lib/loraChain.js    — shared LoraLoader chain helper used by all image arch builders; applyModelOnlyLoraChain (LoraLoaderModelOnly) for DiT-only-trained LoRAs (krea2, mossimage, ltxvideo, minimaxh3)
-    lib/preprocessors.js — buildPreprocessorNode(type, imageRef, resolution) → ComfyUI node; maps depth/softedge/lineart_realistic/lineart_anime/canny to comfyui_controlnet_aux node classes
+    lib/preprocessors.js — buildPreprocessorNode(type, imageRef, resolution) → ComfyUI node; maps depth/softedge/lineart_realistic/lineart_anime/canny/scribble/pose to comfyui_controlnet_aux node classes
     lib/devicePlacement.js — applyDevicePlacement(workflow, modelConfig): swaps loaders for ComfyUI-MultiGPU twins per model.devices; normalizeDevices, usesMultiGpuNodes
     sd15.js           — SD1.5; supports initImage, ipAdapterImages, tileControlNet, structuralControlNet
     sdxl.js           — SDXL + refiner; supports initImage, ipAdapterImages, tileControlNet, structuralControlNet
@@ -471,7 +483,7 @@ src/
     minimaxh3.js      — MiniMax H3 T2V/I2V/R2V; guidance-free (BasicGuider, no negative/CFG); native audio via VAEDecodeAudio when audioVaeName set (plus a silent `_noaudio` SaveVideo fallback written before the audio path — insurance against a mux failure; `comfyui.generateVideo` returns any video written before an execution error with a `warning`, and `video.pickPrimaryVideo` prefers the muxed file. The NaN-audio failures that motivated it were a ComfyUI 0.31 / ROCm kernel bug fixed by updating ComfyUI to ≥ 0.34, not a duration limit — see docs/arch/minimaxh3.md); frames snap to 17k+5; Ref2VA checkpoint + MiniMaxH3ReferenceToVideo for reference images
     sd3.js / chroma.js / anima.js
   lib/
-    parsers.js        — parsePromptResponse, parseReview
+    parsers.js        — parsePromptResponse, parseReview, REVIEW_FORMAT, stripThinking (drops <think> blocks)
     loraMeta.js       — auto-detect LoRA architecture from ComfyUI /view_metadata response
     png.js            — dependency-free PNG pixel inspector (blank-skeleton detection)
     imageSize.js      — dependency-free PNG/JPEG/WebP dimension reader + fitToBudget (video I2V aspect-ratio follow)
@@ -480,14 +492,15 @@ ui/src/
   stores/
     config.js         — configState, loadConfig, saveConfig, model/workflow CRUD
     generate.js       — genState, handleEvent (incl. stopped), SSE stream helpers, killGeneration, rerunFrom, selectIteration, addVideoStep
+  timing.js             — adds up and formats iteration timings
   App.vue               — view switch + hash routing (#/<view>, #/generate/<sessionId>) so a refresh restores the page and loaded session
   components/
     Sidebar.vue         — nav, live status block, Stop button
     WorkflowSelect.vue  — custom dropdown for active workflow
-    GenerateSection.vue — prompt input + reference drop zone; restores refs on session load; Continue button
+    GenerateSection.vue — prompt input + reference drop zone; restores refs on session load; seed field; Continue button
     RefGrid.vue         — presentational reference image grid + drop zone shell
     RefImage.vue        — single reference image tile (thumbnail + remove button)
-    RunSection.vue      — step group renderer; type-badged headers; per-step Redo / From-here buttons
+    RunSection.vue      — step group renderer; type-badged headers; per-step Redo / From-here buttons; step and total times
     IterationCard.vue   — iteration/take thumbnail (image or video); Output badge on the effective variant
     DetailPane.vue      — iteration detail + human review + refuse + variant nav/selection
     ModelsPanel.vue     — model building-blocks list
@@ -495,6 +508,8 @@ ui/src/
     WorkflowsPanel.vue  — workflow list + active selector
     WorkflowEditor.vue  — step builder: generate (with adapter picker, LoRA list, ControlNet) + upscale (model/hires)
     SettingsPanel.vue   — global settings (llmBaseUrl, llmApiKey, comfyuiUrl, llmModel, unload on switch)
+    QueuePanel.vue      — running / pending / done API jobs
+    ArchHelpModal.vue   — in-app view of a docs/arch guide
     HistoryPanel.vue    — past sessions list
     SystemPanel.vue     — System page: ComfyUI/LLM/GPU status, arch availability, node packs, model-file arch tags
     LorasPanel.vue      — LoRA registry: scan, list, edit label/description/defaultWeight/triggerWords

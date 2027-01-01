@@ -8,6 +8,7 @@ export const genState = reactive({
   loadedDesc: null,
   prompt:     '',
   references: [],
+  seed:       '', // digits, '' = random; applies to every run until cleared
   running:         false,
   liveRunning:     false, // a broadcast job is actively in progress
   activeStepIndex: null,
@@ -44,6 +45,8 @@ function blankIteration(n) {
     warnings:           [],
     videoUrl:           null,
     seed:               null,
+    timings:            null,
+    startedAt:          null, // when this client saw it start, for the running timer
   };
 }
 
@@ -109,6 +112,7 @@ export function handleEvent(event, data) {
       it.loras        = data.loras        ?? it.loras;
       it.videoUrl     = data.videoUrl     ?? it.videoUrl;
       it.seed         = data.seed         ?? it.seed;
+      it.timings      = data.timings      ?? it.timings;
       if (data.warnings) it.warnings = data.warnings;
       if (data.selected) ensureStep(si).selectedIteration = data.iteration;
       if (it.videoUrl) {
@@ -122,6 +126,8 @@ export function handleEvent(event, data) {
       const it   = ensureIteration(si, data.iteration);
       const step = ensureStep(si);
       it.status           = labels[data.phase] || data.phase;
+      it.startedAt      ??= Date.now();
+      if (data.phase === 'reviewing') it.streamingReview = ''; // a review can be asked twice
       genState.iterBadge  = `Step ${si + 1} · Iteration ${data.iteration}`;
       genState.status     = it.status;
       if (step.type === 'video') step.status = it.status;
@@ -192,6 +198,8 @@ export function handleEvent(event, data) {
       if (data.iteration) {
         const it = ensureIteration(si, data.iteration);
         it.videoUrl = data.url;
+        it.seed     = data.seed    ?? it.seed;
+        it.timings  = data.timings ?? it.timings;
         it.verdict  = it.verdict ?? 'ACCEPT';
         it.progress = 100;
         it.status   = 'Done';
@@ -212,7 +220,9 @@ export function handleEvent(event, data) {
 
     case 'review': {
       const it = ensureIteration(si, data.iteration);
-      it.fullReview      = it.streamingReview || null;
+      it.fullReview      = data.review ?? null; // without reasoning or repeated instructions
+      it.seed            = data.seed    ?? it.seed;
+      it.timings         = data.timings ?? it.timings;
       it.diagnosis       = data.diagnosis;
       it.verdict         = data.verdict;
       it.streamingReview = '';
@@ -345,6 +355,8 @@ export function readSSEStream(response, onDone) {
   })();
 }
 
+const seedOverride = () => genState.seed === '' ? {} : { overrides: { seed: Number(genState.seed) } };
+
 export async function startGeneration(prompt, references = []) {
   _hasDirectStream    = true;
   _livePaused         = false;
@@ -357,7 +369,7 @@ export async function startGeneration(prompt, references = []) {
   const response = await fetch('/api/generate', {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ prompt, references }),
+    body:    JSON.stringify({ prompt, references, ...seedOverride() }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -379,7 +391,7 @@ export async function continueSession(sessionId, references = []) {
   const response = await fetch(`/api/generate/continue/${sessionId}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ references }),
+    body:    JSON.stringify({ references, ...seedOverride() }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -441,8 +453,6 @@ export function returnToLive() {
   genState.running = true;
 }
 
-// Re-run part of a session: fromStep..toStep (toStep null = to the end).
-// Earlier steps keep their outputs; fromStep === toStep redoes a single step.
 // Append an ad-hoc video step that animates `fromStep`'s image (variant
 // `iteration`, 1-based) and run it — the rest of the session is untouched.
 export async function addVideoStep(sessionId, { modelId, fromStep, iteration, steering }) {
@@ -460,6 +470,8 @@ export async function setStepSteering(sessionId, stepIndex, steering) {
   return r;
 }
 
+// Re-run part of a session: fromStep..toStep (toStep null = to the end).
+// Earlier steps keep their outputs; fromStep === toStep redoes a single step.
 export async function rerunFrom(sessionId, fromStep, toStep = null) {
   _hasDirectStream   = true;
   _livePaused        = false;
@@ -470,7 +482,7 @@ export async function rerunFrom(sessionId, fromStep, toStep = null) {
   const response = await fetch(`/api/generate/rerun/${sessionId}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ fromStep, toStep }),
+    body:    JSON.stringify({ fromStep, toStep, ...seedOverride() }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));

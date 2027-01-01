@@ -55,7 +55,7 @@ function makeFakeOllama(getVerdict, opts = {}) {
       if (isSkillRefresh) {
         text = 'SKILL\nUse short descriptive tags for best results.\n\nENFORCE\nAlways adapt to the model style.';
       } else if (isReview) {
-        text = `Image assessed.\nVERDICT: ${verdict}\nDIAGNOSIS: ${verdict === 'ACCEPT' ? 'looks good' : 'subject not visible'}`;
+        text = opts.getReviewText?.() ?? `Image assessed.\nVERDICT: ${verdict}\nDIAGNOSIS: ${verdict === 'ACCEPT' ? 'looks good' : 'subject not visible'}`;
       } else {
         text = 'a detailed landscape with mountains, high quality, sharp focus';
       }
