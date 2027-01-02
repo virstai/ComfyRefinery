@@ -34,7 +34,7 @@ anything else the Dev ones.
 
 ## Reference images
 
-Set a step's **Image inputs** to `Adapter`. Each reference is scaled to about 1 MP, encoded with the VAE and
+In a workflow step, set **Draw from a picture** to *Reference adapter*. Each reference is scaled to about 1 MP, encoded with the VAE and
 attached to the prompt with `ReferenceLatent`. No adapter file or CLIP Vision model is needed. Say in the
 prompt what each image is for ("the woman from image 1, in the style of image 2"). References add to
 sampling time and memory roughly in proportion to their number.

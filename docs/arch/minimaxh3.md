@@ -118,7 +118,7 @@ ComfyUI ≥ 0.30.0.
   weights are capped at 768p on the short edge; input images are auto-scaled.
 - **LoRAs**: H3 LoRAs patch the DiT only, so they load through `LoraLoaderModelOnly`,
   chained after the turbo LoRA. Video steps take an always-on LoRA list. Register
-  and tag files as `minimaxh3` on the LoRAs page so the pickers offer them.
+  and tag files as `minimaxh3` under **Components → LoRAs** so the pickers offer them.
 - **Turbo LoRAs**: distilled for **8** or **4** steps (FL2VA, depending on the file) / **4** steps (Ref2VA) — ~2× faster
   with a small quality cost. When a turbo LoRA is active and the video step doesn't pin
   a step count, ComfyRefinery uses the LoRA's trained count, read from its file name (running a

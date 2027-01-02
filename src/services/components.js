@@ -1,0 +1,88 @@
+'use strict';
+
+// Registries of ControlNets and reference adapters. Scanning adds the files ComfyUI has,
+// described from their name and metadata, and drops the ones that are gone. What the user
+// edited (autoDetected: false) is kept.
+
+const config  = require('./config');
+const comfyui = require('./comfyui');
+const { KINDS, describeControlNet, describeAdapter, controlNetNote } = require('../lib/controlNets');
+const { PREPROCESSORS } = require('../workflows/lib/preprocessors');
+
+const list = (node, input) => comfyui.fetchInputList(node, input).catch(() => null); // null: ComfyUI could not say
+
+const TYPES = {
+  controlNets: {
+    // A file in both folders counts where the model-patch nodes find it.
+    folders:  [['model_patches', 'ModelPatchLoader', 'name'], ['controlnet', 'ControlNetLoader', 'control_net_name']],
+    describe: describeControlNet,
+    fields:   ['label', 'architecture', 'kind', 'madeFor', 'preprocessor', 'blackOnWhite', 'strength', 'endPercent'],
+    note:     controlNetNote,
+  },
+  adapters: {
+    folders:  [['ipadapter', 'IPAdapterModelLoader', 'ipadapter_file'], ['style_models', 'StyleModelLoader', 'style_model_name']],
+    describe: describeAdapter,
+    fields:   ['label', 'architecture', 'clipVisionModel', 'weight'],
+    note:     () => null,
+  },
+};
+
+function get(type) {
+  const { note } = TYPES[type];
+  return Object.fromEntries(Object.entries(config.load()[type] ?? {}).map(([k, e]) => [k, { ...e, note: note(e) }]));
+}
+
+async function scanType(type) {
+  const { folders, describe } = TYPES[type];
+  const [clipVisionModels, ...lists] = await Promise.all([
+    type === 'adapters' ? list('CLIPVisionLoader', 'clip_name') : null,
+    ...folders.map(([, node, input]) => list(node, input)),
+  ]);
+  const found = new Map(); // filename → folder
+  folders.forEach(([folder], i) => (lists[i] ?? []).forEach(f => { if (!found.has(f)) found.set(f, folder); }));
+
+  const before = config.load()[type] ?? {};
+  const fresh  = {};
+  for (const [filename, folder] of found) {
+    if (before[filename]) continue;
+    fresh[filename] = describe(filename, { folder, metadata: await comfyui.getMetadata(folder, filename), clipVisionModels: clipVisionModels ?? [] });
+  }
+  // An empty list next to known files means ComfyUI answered oddly, not that they are gone.
+  const sure = new Set(folders.filter((_, i) => lists[i]?.length).map(([folder]) => folder));
+  const registry = { ...(config.load()[type] ?? {}), ...fresh };
+  let changed = Object.keys(fresh).length > 0;
+  for (const [name, e] of Object.entries(registry)) {
+    if (!found.has(name)) {
+      if (sure.has(e.folder)) { delete registry[name]; changed = true; }
+    } else if (e.folder !== found.get(name)) {
+      registry[name] = { ...e, folder: found.get(name) }; changed = true;
+    }
+  }
+  if (changed) config.save({ [type]: registry });
+}
+
+async function scan() {
+  await scanType('controlNets');
+  await scanType('adapters');
+}
+
+function update(type, filename, data) {
+  const t = TYPES[type];
+  if (!t) throw new Error(`Unknown component type "${type}"`);
+  const registry = config.load()[type] ?? {};
+  const entry    = registry[filename];
+  if (!entry) throw new Error(`"${filename}" is not in the list. Rescan first.`);
+  const next = { ...entry, autoDetected: false };
+  for (const f of t.fields) if (data[f] !== undefined) next[f] = data[f] === '' ? null : data[f];
+  if (next.kind         != null && !KINDS[next.kind])                         throw new Error(`Unknown kind "${next.kind}"`);
+  if (next.preprocessor != null && !PREPROCESSORS.includes(next.preprocessor)) throw new Error(`Unknown preprocessor "${next.preprocessor}"`);
+  for (const [f, max] of [['strength', 2], ['endPercent', 1], ['weight', 2]]) {
+    if (next[f] == null) continue;
+    next[f] = Number(next[f]);
+    if (!(next[f] >= 0 && next[f] <= max)) throw new Error(`${f} must be between 0 and ${max}`);
+  }
+  config.save({ [type]: { ...registry, [filename]: next } });
+  return { ...next, note: t.note(next) };
+}
+
+module.exports = { get, scan, update };

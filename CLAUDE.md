@@ -32,22 +32,31 @@ API on :3000, Vite dev on :5173. **Always stop the dev server on port 3000 after
   "checkpoint": "sdXL_v10.safetensors", "vae": "sdxl_vae.safetensors"
   // split-load archs (flux, flux2): unetName, clipL, t5xxl, clipName, vaeName
   // sdxl: useRefiner, refinerCheckpoint
-  // sd15/sdxl with adapter: adapterModel, clipVisionModel, adapterWeight
-  // sd15/sdxl tile CN: tileControlNetModel (weights from models/controlnet/)
-  // sd15/sdxl structural CN: structuralControlNetModel (weights from models/controlnet/)
-  //   → use Illustrious-native CNs: illustriousXLv0.1_depth_midas_fp16.safetensors,
-  //     illustriousXLv0.1_Softedge_fp16.safetensors (MIC-Lab, Apache 2.0, HuggingFace)
-  //   → must match checkpoint prediction type: Illustrious v0.1 = eps, v3+ = v-pred
-  // anima, zimage: controlNetModel (pose) / structuralControlNetModel — model patches from models/model_patches/ (LLLite / Fun Union)
   // krea2, mossimage with adapter: editLoraName (reference LoRA)
   // wanvideo: unetName2 (low-noise expert), distilledLoraName + distilledLoraName2 (turbo pair)
   // ltxvideo: distilledLoraName, upscaleModel (latent upscaler), samplingMode
-  // flux with adapter: adapterModel (redux model), clipVisionModel
-  // flux2: no adapter fields (native ReferenceLatent, no external model needed)
+  // ControlNets and adapters (IPAdapter, Redux) are not model fields: see Components below
   // optional per-component placement (needs ComfyUI-MultiGPU in ComfyUI): 'cpu' | 'cuda:N'; absent = auto
   "devices": { "clip": "cuda:1", "vae": "cuda:1", "audioVae": "cuda:1" }
 }
 ```
+
+**Components** (`cfg.controlNets`, `cfg.adapters`, `cfg.loras`) — files that go with a model instead of belonging to
+it, keyed by filename and picked in workflow steps.
+```jsonc
+"controlNets": { "anima-lllite-any-test-like-v2.safetensors": {
+  "filename": "…", "folder": "model_patches", "label": "anima-lllite-any-test-like-v2", "architecture": "anima",
+  "madeFor": "base",            // anima only: base | 2.9b | any
+  "kind": "mixed",              // KINDS in src/lib/controlNets.js
+  "preprocessor": "lineart_anime", "blackOnWhite": false, "strength": 0.9, "endPercent": 1, "autoDetected": true } },
+"adapters": { "flux1-redux-dev.safetensors": {
+  "filename": "…", "folder": "style_models", "label": "…", "architecture": "flux",
+  "clipVisionModel": "sigclip_vision_patch14_384.safetensors", "weight": null, "autoDetected": true } }
+```
+`src/services/components.js` scans ComfyUI's lists and describes new files with `describeControlNet` / `describeAdapter`
+(name + metadata). Entries the user edited (`autoDetected: false`) are kept. Configs from before this (weights on the
+model, `controlNet` / tile / structural modes on the step) are converted by `src/lib/legacyControls.js` when loaded; the
+first save keeps the old file as `data/config.before-components.json`.
 
 **Device placement (multi-GPU).** `src/workflows/lib/devicePlacement.js` runs as a post-pass in
 `buildWorkflow`: for each role in `model.devices` (`unet`, `clip`, `vae`, `audioVae`, `clipVision`,
@@ -78,7 +87,8 @@ reference strategy, ordered steps, per-step review. **Active-selected entity.**
       },
       "loras":    [{ "name": "anima_turbo.safetensors", "weight": 1.0 }],
       "llmLoras": true,
-      "controlNet": { "poseMode": "auto", "strength": 1.0 },
+      "controls": [{ "model": "OpenPoseXL2.safetensors", "picture": "draft", "when": "auto" }],
+      // with mode "adapter": "adapter": { "model": "ip-adapter-plus_sdxl_vit-h.safetensors", "weight": 0.8 }
       "review": { "maxIterations": 4, "humanReview": false, "gracePeriod": 10 }
     },
     {
@@ -103,8 +113,9 @@ Cross-model style transfer example (Flux 2 Klein composition → Illustrious SDX
     },
     {
       "type": "generate", "modelId": "illustrious-sdxl",
-      // chainStrategy: how to consume the previous step's output
-      "chainStrategy": { "mode": "structural", "preprocessor": "depth", "strength": 0.9 },
+      // pure txt2img, held to the previous result's layout by a ControlNet
+      "chainStrategy": { "mode": "txt2img" },
+      "controls": [{ "model": "illustriousXLv0.1_depth_midas_fp16.safetensors", "picture": "previous", "strength": 0.9 }],
       // referenceStrategy still applies to user-uploaded refs independently
       "referenceStrategy": { "visionNotes": false, "diffusion": { "mode": "txt2img" } },
       "params": { "width": 1024, "height": 1024, "steps": 30, "cfgScale": 7 },
@@ -117,19 +128,18 @@ Cross-model style transfer example (Flux 2 Klein composition → Illustrious SDX
 Generate step LoRA / ControlNet fields:
 - `loras` — always-on LoRA list applied to every iteration: `[{ name, weight }]`.
 - `llmLoras` — `true` enables LLM tool calling; LLM may call `add_lora` / `request_pose` via the agent loop (`src/services/agent.js`, bounded 3 rounds). Each tool carries its own system-prompt guidance, so the prompt adapts to whichever tools the step's settings enable — local models won't call tools from schemas alone. Selected LoRAs are recorded on the iteration.
-- `controlNet` — `{ poseMode, strength }`. The ControlNet weights file lives on the generation model's settings (`models[id].controlNetModel`; legacy step-level `controlNetModel` still read as fallback) — the workflow step only enables and tunes the pose. `poseMode`: `"off"` (disabled), `"auto"` (LLM-triggered via `request_pose`), `"always"` (unconditional). When active, a pose pre-pass runs (`src/services/pose.js`): a draft is rendered with the step's own generation model **from a detection-friendly prompt** — the `request_pose` tool supplies a plain physical pose description (fallback: the raw user prompt) which is wrapped in a template adding plain background and photographic rendering with an anti-crop/anti-flat-style negative. Framing follows the description (upper-body and multi-subject poses are supported); the agent's guidance prefers head-to-toe stances since they extract most reliably. The styled image prompt is never used for the draft (style terms defeat the detector). Strength below ~1.0 lets the prompt's own composition override the pose — default is 1.0. DWPreprocessor extracts the skeleton in the same ComfyUI graph; it's re-uploaded as input for the main generation. The pre-pass is architecture-agnostic (any model can draft; the skeleton suits any pose ControlNet). **Failure is fatal**: when a pose is wanted but cannot be produced (missing nodes/config, or an all-black skeleton, checked via `src/lib/png.js`), the step errors out rather than silently generating without pose control. Supported on sd15, sdxl, anima and zimage; a pose mode on any other arch fails the step.
+- `controls` — ControlNets of the step: `[{ model, picture, when?, preprocessor?, image?, imageIsMap?, strength?, endPercent? }]`. `model` is a `cfg.controlNets` key; blank amounts come from that entry. `picture` is where the map comes from: `upload` (the reference assigned to its slot, else the first one without `uses`), `previous`, `start` (the img2img start image; tile needs this), `saved` (`image` on the control), `draft` or `off`. `planControls` (`src/lib/controlNets.js`) resolves them: a misfit, missing file or unsupported arch throws; no picture means skipped with a `warning`. `src/workflows/lib/controls.js` adds the nodes (fit → preprocessor → invert → apply; ids from 700) and previews each map, which the iteration records in `controlsUsed`.
+- `picture: "draft"` (`when`: `"always"` or `"auto"` = LLM-triggered via `request_pose`) runs the pose pre-pass (`src/services/pose.js`): a draft is rendered with the step's own generation model **from a detection-friendly prompt** — the `request_pose` tool supplies a plain physical pose description (fallback: the raw user prompt) which is wrapped in a template adding plain background and photographic rendering with an anti-crop/anti-flat-style negative. Framing follows the description; the agent's guidance prefers head-to-toe stances since they extract most reliably. The styled image prompt is never used for the draft (style terms defeat the detector). DWPreprocessor extracts the skeleton in the same graph; it's re-uploaded as input for the main generation. **Failure is fatal**: when a pose is wanted but cannot be produced (missing nodes, or an all-black skeleton, checked via `src/lib/png.js`), the step errors out.
+- `adapter` — `{ model, weight? }`, a `cfg.adapters` key. Used with mode `adapter` on archs whose `ARCH_META` has `adapterFile`; without it, the first registry entry for the arch.
 - Per-arch support for LoRA / adapter / ControlNet is declared in `ARCH_META[arch].capabilities`
   (`src/workflows/index.js`) — the workflow editor hides unsupported sections, `generate.js` gates
-  adapter routing + the `add_lora` tool on it, and pose mode on a non-controlNet arch fails the
-  step with an error.
+  adapter routing + the `add_lora` tool on it, and a ControlNet on any other arch fails the step with an error.
 
   | Capability | sd15 | sdxl | flux | flux2 | anima | zimage | krea2 | mossimage | wanvideo |
   |---|---|---|---|---|---|---|---|---|---|
   | `lora` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
   | `adapter` | ✓ | ✓ | ✓ | ✓ | ✓ (first ref) | — | ✓ (style LoRA) | ✓ (edit LoRA) | — |
-  | `controlNet` (pose) | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |
-  | `tileControlNet` | ✓ | ✓ | — | — | — | — | — | — | — |
-  | `structuralControlNet` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |
+  | `controlNet` | ✓ | ✓ | — | — | ✓ | ✓ | — | — | — |
 
   Of the video archs, ltxvideo and minimaxh3 support `lora` (always-on only); the others support none of these.
 
@@ -137,8 +147,6 @@ Generate step LoRA / ControlNet fields:
 - `{ mode: "txt2img" }` — drop the chained image; generate from noise only
 - `{ mode: "init-image", denoise }` — chained image as VAEEncode init at `denoise` (default 0.5)
 - `{ mode: "adapter" }` — chained image via IPAdapter/Redux/ReferenceLatent (same routing as refs)
-- `{ mode: "tile", tileStrength, denoise }` — tile ControlNet on chained image; **also sets initImage** so the sampler starts from real content not random noise (without init, tile CN vs empty latent produces black images). Requires `tileControlNetModel` on the model config. Supported: sd15, sdxl.
-- `{ mode: "structural", preprocessor, strength }` — **cross-model composition transfer**: runs an inline preprocessor (depth map, soft edges, etc.) on the chained image (the model's `structuralControlNetPreprocessor` wins over the step's `preprocessor`), then applies the result as ControlNet guidance while the step generates as pure txt2img (no init image). This lets the second model (e.g. Illustrious SDXL) express its own full aesthetic while respecting only the composition from the first (e.g. Flux 2 Klein). `preprocessor`: `"depth"` (MiDaS), `"softedge"` (HED), `"lineart_realistic"`, `"lineart_anime"`, `"canny"`, `"scribble"`, `"pose"` (DWPose), `"none"` (image already is a control map). Requires `structuralControlNetModel` on the model config. Supported: sd15, sdxl, anima (LLLite), zimage (Fun Union). The same control from an uploaded reference is `controlNet.structural: { enabled, strength, endPercent }` on the step. Falls through to txt2img if the model is not set.
 
 `referenceStrategy.diffusion` — `{ mode, denoise? }` — how to use user-uploaded refs:
 - `mode: "txt2img"` — ignore refs for diffusion (still used for vision notes)
@@ -147,7 +155,7 @@ Generate step LoRA / ControlNet fields:
 
 `pictureSource` (steps after the first) — `"previous"` (default: the chain feeds the step, refs are not drawn from), `"reference"` (refs[0] takes the chained image's place, so `chainStrategy` applies to it; no refs → previous + warning) or `"both"` (adapter only, its default; not on archs with `singleAdapterImage`). All rules live in `src/lib/picture.js`; `ui/src/picture.js` and `pictureOptions/pictureSource` in WorkflowEditor mirror them. A hand-written step whose references use another mode than the chain keeps both as separate inputs.
 
-The WorkflowEditor exposes both strategies as a single **Image inputs** mode dropdown plus **Picture to use**. In the run view the choice and its denoise/strength can be changed per session: `PUT /sessions/:id/steps/:index/picture` stores `session.steps[i].picture = { source?, amount? }`, `sessionPipeline` lays it over the workflow step, `step` events and `GET /sessions/:id` (`pictureView`) carry what the UI shows, and each iteration records `pictureUsed`.
+The WorkflowEditor exposes both strategies as one **Draw from a picture** dropdown plus **Picture to use**. References are filtered by `uses` first (`refsFor`); what a workflow can take is `workflowInputs` (`GET /workflows/:id/inputs`), mirrored in `ui/src/pictures.js`. In the run view the choice and its denoise/strength can be changed per session: `PUT /sessions/:id/steps/:index/picture` stores `session.steps[i].picture = { source?, amount?, controls?: { [index]: { source?, strength? } } }`, `sessionPipeline` lays it over the workflow step, `step` events and `GET /sessions/:id` (`pictureView`) carry what the UI shows, and each iteration records `pictureUsed`.
 
 Back-compat: old `{ none, one, many }` format is read transparently.
 
@@ -158,13 +166,19 @@ Skills live in `data/skills/<modelId>.json`, keyed by model ID; notes live on th
 {
   "id": "...", "prompt": "...",
   "workflowId": "portrait-4x", "workflowLabel": "Portrait → 4x",
-  "references": [{ "filename": "ref.png", "subfolder": "", "type": "input" }],
+  // `filename` is padded to a square (adapters); `original` is the picture as uploaded (everything else).
+  // `uses` says what it is for; without it a reference counts for every use. `weight`: adapter, `note`: LLM.
+  "references": [{ "filename": "ref_sq.png", "subfolder": "", "type": "input",
+                   "original": { "filename": "ref.png", "subfolder": "", "type": "input" },
+                   "uses": { "llm": true, "start": false, "adapter": false, "video": false, "controls": { "pose": "photo" } },
+                   "weight": 0.8, "note": "only the colours" }],
   "steps": [
     { "type": "generate", "label": "SDXL Base", "modelId": "sdxl-base",
       "iterations": [ { "prompt": "...", "imageUrl": "...", "verdict": "ACCEPT", "diagnosis": "...",
                         "seed": 1234567890,  // sampling seed, recorded for reproducibility
                         "loras": [{ "name": "anima_turbo.safetensors", "weight": 1.0, "source": "step" }],  // source: "step" | "llm"
                         "poseUsed": true, "poseImageUrl": "/api/image?...",
+                        "controlsUsed": [{ "label": "…", "source": "upload", "strength": 0.9, "mapUrl": "/api/image?..." }],
                         "timings": { "prompt": 4200, "generate": 21000, "review": 3100, "switching": 900, "total": 29300 },  // ms, see timing.js
                         "warnings": ["Ignored unknown tool call: foo"] } ],  // optional, only when non-empty
       "selectedIteration": null,  // 1-based user pick of which variant feeds the next step; null = latest
@@ -217,7 +231,7 @@ All events carry `step` (0-indexed). Full event list:
 | `progress` | `{ step, iteration, pct }` | ComfyUI sampling progress 0–100 |
 | `preview` | `{ step, iteration, url }` | Base64 data URL from ComfyUI WS binary frame |
 | `image` | `{ step, iteration, url }` | Final image URL after generation |
-| `review` | `{ step, iteration, verdict, diagnosis, timings, review?, seed?, loras?, poseUsed? }` | AI review result; `review` = the answer without reasoning or repeated instructions; `loras`/`poseUsed` present when LLM chose them |
+| `review` | `{ step, iteration, verdict, diagnosis, timings, review?, seed?, loras?, poseUsed?, controlsUsed? }` | AI review result; `review` = the answer without reasoning or repeated instructions; `loras`/`poseUsed`/`controlsUsed` present when used |
 | `human_review` | `{ step, iteration, aiVerdict, aiDiagnosis }` | Awaiting human decision |
 | `human_verdict` | `{ step, iteration, accepted, feedback }` | Human decision received |
 | `accepted_pending` | `{ step, iteration, gracePeriod, humanReview, maxIterations? }` | Grace period started |
@@ -277,8 +291,8 @@ When `refs.length > 0 && mode === 'adapter'`:
 
 | Architecture | Approach | Params passed to builder |
 |---|---|---|
-| `sd15` / `sdxl` / `anima` | IPAdapter | `ipAdapterImages: refs` (+ `adapterModel`, `clipVisionModel` from modelConfig) |
-| `flux` | Redux (StyleModelApply) | `reduxImages: refs` (+ `adapterModel` from modelConfig) |
+| `sd15` / `sdxl` / `anima` | IPAdapter | `ipAdapterImages: refs` (+ `adapterModel`, `adapterWeight` from `adapterFields`) |
+| `flux` | Redux (StyleModelApply) | `reduxImages: refs` (+ `adapterModel`, `clipVisionModel` from `adapterFields`) |
 | `flux2` | Native ReferenceLatent | `referenceImages: refs` (no adapter model needed) |
 | `krea2` | Style reference LoRA + TextEncodeQwenImageEditPlus | `referenceImages: refs` (first 3; + `editLoraName` from modelConfig; builder throws without it) |
 | `mossimage` | Edit LoRA + TextEncodeMOSSImageEdit | `referenceImages: refs` (+ `editLoraName` from modelConfig; builder throws without it) |
@@ -391,9 +405,7 @@ Notes have `auto: bool` and `enabled: bool`:
                    "checkpoint": "sdXL_v10.safetensors", "vae": "sdxl_vae.safetensors" },
     "flux-dev":  { "id": "flux-dev", "label": "Flux Dev", "architecture": "flux",
                    "unetName": "flux1-dev.safetensors", "clipL": "clip_l.safetensors",
-                   "t5xxl": "t5xxl_fp8.safetensors", "vaeName": "ae.safetensors",
-                   "adapterModel": "flux1-redux-dev.safetensors",
-                   "clipVisionModel": "sigclip_vision_patch14_384.safetensors" }
+                   "t5xxl": "t5xxl_fp8.safetensors", "vaeName": "ae.safetensors" }
   },
   "workflows": {
     "portrait-4x": { "id": "portrait-4x", "label": "Portrait → 4x", "steps": [ ... ] }
@@ -403,7 +415,8 @@ Notes have `auto: bool` and `enabled: bool`:
                      "architecture": "anima", "triggerWords": ["anima turbo"],
                      "description": "Speed-up LoRA for Anima", "defaultWeight": 1.0,
                      "autoDetected": true }
-  }
+  },
+  "controlNets": { ... }, "adapters": { ... }  // see Components above
 }
 ```
 
@@ -411,7 +424,7 @@ Notes have `auto: bool` and `enabled: bool`:
 
 ## Architecture guides
 
-`docs/arch/` — **per-architecture setup guides** (one `.md` per arch key). These are a core part of the repo: each file covers the files needed in ComfyUI, download links, required custom nodes, and a setup section for each capability the arch supports (adapter, pose ControlNet, tile ControlNet, structural ControlNet, etc.). **When adding or changing an arch capability, update the corresponding `docs/arch/<arch>.md` alongside `src/workflows/index.js` and the workflow builder.**
+`docs/arch/` — **per-architecture setup guides** (one `.md` per arch key). These are a core part of the repo: each file covers the files needed in ComfyUI, download links, required custom nodes, and a setup section for each capability the arch supports (ControlNet, reference adapter, etc.). **When adding or changing an arch capability, update the corresponding `docs/arch/<arch>.md` alongside `src/workflows/index.js` and the workflow builder.**
 
 | File | Architecture |
 |---|---|
@@ -440,7 +453,7 @@ src/
   routes/
     generate.js       — runPipeline + _runIterativeLoop, SSE, session CRUD, rerun/select/kill routes
     references.js     — POST /api/references/upload (base64 JSON → ComfyUI)
-    sessions.js       — config/models/workflows/skills/assets API
+    sessions.js       — config/models/workflows/components/skills/assets API
     queue.js          — queue state, SSE updates, cancel (sdapi requests run through services/queue.js)
     archHelp.js       — serves docs/arch guides to the in-app help
     sdapi.js          — A1111 compat shim (calls /api/generate/run internally)
@@ -458,6 +471,8 @@ src/
     agent.js          — generic tool-calling agent loop (guidance injection, execute handlers, bounded rounds)
     comfyui.js        — ComfyUI HTTP + WebSocket client; preview frame handling
     loraRegistry.js   — cfg.loras CRUD; scan via /api/sessions/loras/scan (reads ComfyUI LoRA list + auto-detects arch via loraMeta.js)
+    components.js     — ControlNet and adapter registries: get, scan, update
+    referenceUpload.js — uploads a reference as is plus a copy padded to a square
     pose.js           — pose pre-pass: draft gen + DWPreprocessor extraction in one ComfyUI graph; returns skeleton image ref
     providers/
       openai.js       — OpenAI-compat LLM driver; supports AbortSignal via options.signal; tool_calls response handling
@@ -469,13 +484,14 @@ src/
   workflows/
     index.js          — buildWorkflow(modelConfig, params) + getDefaults(arch, modelConfig?) + archMeta (incl. per-arch capabilities) + archVariants. A builder may export `variants: [{ match, defaults }]`: `match` is a case-insensitive regex on the UNet/checkpoint file name, first hit overrides `defaults` (turbo step counts, 5B sizes, …). Sent to the UI with the architectures, so keep it plain data
     lib/loraChain.js    — shared LoraLoader chain helper used by all image arch builders; applyModelOnlyLoraChain (LoraLoaderModelOnly) for DiT-only-trained LoRAs (krea2, mossimage, ltxvideo, minimaxh3)
-    lib/preprocessors.js — buildPreprocessorNode(type, imageRef, resolution) → ComfyUI node; maps depth/softedge/lineart_realistic/lineart_anime/canny/scribble/pose to comfyui_controlnet_aux node classes
+    lib/preprocessors.js — PREPROCESSORS + buildPreprocessorNode(type, imageRef, resolution) → ComfyUI node; maps depth/softedge/lineart_realistic/lineart_anime/canny/scribble/pose to comfyui_controlnet_aux node classes
+    lib/controls.js     — adds a step's ControlNets to a graph: applyConditioningControls (sd15, sdxl), applyModelPatchControls (anima, zimage)
     lib/devicePlacement.js — applyDevicePlacement(workflow, modelConfig): swaps loaders for ComfyUI-MultiGPU twins per model.devices; normalizeDevices, usesMultiGpuNodes
-    sd15.js           — SD1.5; supports initImage, ipAdapterImages, tileControlNet, structuralControlNet
-    sdxl.js           — SDXL + refiner; supports initImage, ipAdapterImages, tileControlNet, structuralControlNet
+    sd15.js           — SD1.5; supports initImage, ipAdapterImages, controls
+    sdxl.js           — SDXL + refiner; supports initImage, ipAdapterImages, controls
     flux.js           — Flux 1 (SamplerCustomAdvanced); supports initImage, reduxImages
     flux2.js          — Flux 2 (SamplerCustomAdvanced + Flux2Scheduler, split-load only); supports initImage, referenceImages, CFG + negative for Klein Base
-    zimage.js         — Z-Image (KSampler + ModelSamplingAuraFlow, split-load only); supports initImage, LoRA, controlNet + structuralControlNet (QwenImageDiffsynthControlnet model patch)
+    zimage.js         — Z-Image (KSampler + ModelSamplingAuraFlow, split-load only); supports initImage, LoRA, controls (QwenImageDiffsynthControlnet model patch)
     krea2.js          — Krea 2 (plain KSampler, no ModelSampling node, split-load only); LoraLoaderModelOnly LoRAs, CFG-gated negative (ConditioningZeroOut at cfg<=1), supports initImage; referenceImages → style reference LoRA + TextEncodeQwenImageEditPlus through SamplerCustomAdvanced
     mossimage.js      — MOSS-Image (KSampler on EmptyFlux2LatentImage, CLIPLoader type moss_image, split-load only, ComfyUI ≥ 0.42); SkipLayerGuidanceDiTSimple layer 22 (model `slg` toggle), LoraLoaderModelOnly LoRAs, supports initImage; referenceImages → edit LoRA (`editLoraName`) + TextEncodeMOSSImageEdit on both prompt branches
     wanvideo.js       — WanVideo I2V/T2V; native ComfyUI nodes only; MoE cascade for 14B with optional turbo LoRA pair; 5B TI2V through Wan22ImageToVideoLatent
@@ -487,6 +503,8 @@ src/
   lib/
     parsers.js        — parsePromptResponse, parseReview, REVIEW_FORMAT, stripThinking (drops <think> blocks)
     loraMeta.js       — auto-detect LoRA architecture from ComfyUI /view_metadata response
+    controlNets.js    — what a ControlNet/adapter file is and fits; planControls, run-view choices, workflowInputs, cleanReferences
+    legacyControls.js — converts configs and workflows from before components
     picture.js        — which picture a generate step works from (previous / reference / both) and its strength
     png.js            — dependency-free PNG pixel inspector (blank-skeleton detection)
     imageSize.js      — dependency-free PNG/JPEG/WebP dimension reader + fitToBudget (video I2V aspect-ratio follow)
@@ -496,26 +514,30 @@ ui/src/
     config.js         — configState, loadConfig, saveConfig, model/workflow CRUD
     generate.js       — genState, handleEvent (incl. stopped), SSE stream helpers, killGeneration, rerunFrom, selectIteration, addVideoStep
   picture.js            — wording for picture sources
+  controls.js           — ControlNet wording and fit rules (mirrors src/lib/controlNets.js)
+  pictures.js           — uploads and the uses of each picture
   timing.js             — adds up and formats iteration timings
   App.vue               — view switch + hash routing (#/<view>, #/generate/<sessionId>) so a refresh restores the page and loaded session
   components/
     Sidebar.vue         — nav, live status block, Stop button
     WorkflowSelect.vue  — custom dropdown for active workflow
     GenerateSection.vue — prompt input + reference drop zone; restores refs on session load; seed field; Continue button
-    RefGrid.vue         — presentational reference image grid + drop zone shell
-    RefImage.vue        — single reference image tile (thumbnail + remove button)
+    PictureStrip.vue    — prompt-bar pictures: what each is used for, its settings, ControlNet boxes
     RunSection.vue      — step group renderer; type-badged headers; per-step Redo / From-here buttons; step and total times; per-step picture choice
     IterationCard.vue   — iteration/take thumbnail (image or video); Output badge on the effective variant
     DetailPane.vue      — iteration detail + human review + refuse + variant nav/selection
     ModelsPanel.vue     — model building-blocks list
     ModelEditor.vue     — loader fields, data-driven from archMeta.fields
     WorkflowsPanel.vue  — workflow list + active selector
-    WorkflowEditor.vue  — step builder: generate (with adapter picker, LoRA list, ControlNet) + upscale (model/hires)
+    WorkflowEditor.vue  — step builder: generate (with adapter picker, LoRA list, ControlNetCards) + upscale (model/hires)
     SettingsPanel.vue   — global settings (llmBaseUrl, llmApiKey, comfyuiUrl, llmModel, unload on switch)
     QueuePanel.vue      — running / pending / done API jobs
     ArchHelpModal.vue   — in-app view of a docs/arch guide
     HistoryPanel.vue    — past sessions list
     SystemPanel.vue     — System page: ComfyUI/LLM/GPU status, arch availability, node packs, model-file arch tags
+    ControlNetCards.vue — ControlNets of one generate step
+    ComponentsPanel.vue — Components page: ControlNets, adapters, LoRAs, upscalers
+    ComponentFiles.vue  — ControlNet/adapter list + edit form
     LorasPanel.vue      — LoRA registry: scan, list, edit label/description/defaultWeight/triggerWords
 data/
   config.json         — models, workflows, activeWorkflow, global settings
@@ -554,14 +576,14 @@ Integration tests write to a tmpDir; set `DATA_DIR` / `SESSIONS_DIR` / `SKILLS_D
   from huggingface on first use.
 - **Pose detection limits**: DWPose's person detector is trained on photographs, so
   the pose draft is prompted toward photographic rendering on a plain background
-  (see the `controlNet` docs above). Head-to-toe stances extract most reliably;
+  (see `picture: "draft"` above). Head-to-toe stances extract most reliably;
   partial-body framings work but DWPose may add low-confidence keypoints for
   out-of-frame limbs. If detection finds no person, the skeleton comes back all
   black and the step fails with "no person detected in the draft" — by design,
   never silently.
   ControlNet strength below ~1.0 may be overridden by the prompt.
 - **LLLite pose adherence**: `anima-lllite-pose-1.safetensors` (v1, "minimal
-  reference implementation" weights) reliably influences global composition —
+  reference implementation" weights, trained on Preview 3) reliably influences global composition —
   stance, framing, body orientation — but cannot enforce precise gestures (e.g.
   an arm extended toward the camera) at any strength/schedule, on base or
   finetuned anima models (verified by fixed-seed A/B sweeps). Watch the
@@ -570,9 +592,9 @@ Integration tests write to a tmpDir; set `DATA_DIR` / `SESSIONS_DIR` / `SKILLS_D
   weights go in `ComfyUI/models/model_patches/`. The kohya-ss node pack once registered the same
   `AnimaLLLiteApply` name with different inputs; it is no longer used. Weights must match the UNet's
   block count (28 for Anima Base, 40 for 2.9B): a mismatch raises no error and has almost no effect.
-- **ControlNet scope**: Pose and structural ControlNet are available on sd15, sdxl, anima and zimage; tile on sd15 and sdxl. A pose mode on any other architecture fails the step.
-- **Tile ControlNet requires init image**: tile CN is trained to enhance existing content, not guide random noise. Without an `initImage`, the sampler's empty latent and the tile conditioning are opposed, producing black or heavily degraded output. `generate.js` sets `initImage = chainedInputRef` automatically when `chainStrategy.mode === 'tile'`, so the sampler starts from the chained content.
-- **Structural ControlNet — cross-model style transfer** (`chainStrategy.mode: 'structural'`): extracts a composition-only signal (depth map, soft edges, etc.) from the chained image via an inline preprocessor node, then applies it as ControlNet guidance while the target model runs pure txt2img (no `initImage`). This is the recommended approach for Flux 2 Klein → Illustrious SDXL style transfer: Klein contributes layout fidelity; SDXL contributes all visual aesthetic. Pixel-transfer approaches (adapter, init-image, tile) all carry Klein's appearance to SDXL and suppress its anime style. Requires `comfyui_controlnet_aux` for the preprocessor nodes.
+- **ControlNet scope**: sd15, sdxl, anima and zimage. A ControlNet on any other architecture fails the step. Weights that need a mask (inpainting) are not supported.
+- **Tile ControlNet needs a start image**: tile CN is trained to enhance existing content, not to guide random noise; on an empty latent it gives black or degraded output. Use img2img with `picture: "start"`.
+- **Cross-model style transfer**: a depth or soft-edge ControlNet with `picture: "previous"` on a txt2img step. This is the recommended approach for Flux 2 Klein → Illustrious SDXL: Klein contributes layout fidelity; SDXL contributes all visual aesthetic. Pixel-transfer approaches (adapter, img2img, tile) all carry Klein's appearance to SDXL and suppress its anime style. Requires `comfyui_controlnet_aux`.
   - **ControlNet model must match checkpoint prediction type**: Illustrious v0.1 = **eps**; v3.0+ and some NoobAI variants = **v-pred**. Mismatched models produce washed-out or noisy images regardless of strength. The MIC-Lab fp16 models (`MIC-Lab/illustriousXLv0.1_controlnet` on HuggingFace) are eps-trained: `illustriousXLv0.1_depth_midas_fp16.safetensors`, `illustriousXLv0.1_Softedge_fp16.safetensors`. Downloaded to `ComfyUI/models/controlnet/`.
   - The `windsingai` tile model (`Illustrious-XL-Tile`) is **v-pred only** — do not use with eps Illustrious v0.1.
   - Preprocessor choice: `depth` preserves spatial layout and lighting; `softedge` preserves shape outlines loosely (more style freedom); `lineart_anime` traces anime contours precisely (strongest guidance, transfers art style too). For cross-model style transfer, `softedge` or `depth` are preferred — `lineart_anime` can over-constrain when the goal is aesthetic freedom.

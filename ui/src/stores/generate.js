@@ -49,6 +49,7 @@ function blankIteration(n) {
     seed:               null,
     timings:            null,
     pictureUsed:        null,
+    controlsUsed:       null,
     startedAt:          null, // when this client saw it start, for the running timer
   };
 }
@@ -120,6 +121,7 @@ export function handleEvent(event, data) {
       it.seed         = data.seed         ?? it.seed;
       it.timings      = data.timings      ?? it.timings;
       it.pictureUsed  = data.pictureUsed  ?? it.pictureUsed;
+      it.controlsUsed = data.controlsUsed ?? it.controlsUsed;
       if (data.warnings) it.warnings = data.warnings;
       if (data.selected) ensureStep(si).selectedIteration = data.iteration;
       if (it.videoUrl) {
@@ -231,6 +233,7 @@ export function handleEvent(event, data) {
       it.seed            = data.seed    ?? it.seed;
       it.timings         = data.timings ?? it.timings;
       it.pictureUsed     = data.pictureUsed ?? it.pictureUsed;
+      it.controlsUsed    = data.controlsUsed ?? it.controlsUsed;
       it.diagnosis       = data.diagnosis;
       it.verdict         = data.verdict;
       it.streamingReview = '';

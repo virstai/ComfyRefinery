@@ -86,6 +86,25 @@ export async function resetSkillToDefault(modelId) {
   return api('POST', `/api/sessions/skills/${encodeURIComponent(modelId)}/reset`);
 }
 
+// ControlNets and adapters ComfyUI has, and what they are for
+export const componentState = reactive({ controlNets: {}, adapters: {}, kinds: {}, slots: {}, preprocessors: [] });
+
+// Looks for new files too; falls back to the known ones when ComfyUI is off.
+export async function scanComponents() {
+  const lists = await api('POST', '/api/sessions/components/scan').catch(() => api('GET', '/api/sessions/components'));
+  Object.assign(componentState, lists);
+}
+
+export async function saveComponent(type, entry) {
+  const saved = await api('PUT', '/api/sessions/components', { type, ...entry });
+  componentState[type][saved.filename] = saved;
+  return saved;
+}
+
+export async function loadWorkflowInputs(workflowId) {
+  return (await api('GET', `/api/sessions/workflows/${encodeURIComponent(workflowId)}/inputs`)).inputs;
+}
+
 export async function loadLoras() {
   return (await api('GET', '/api/sessions/loras')).loras ?? {};
 }

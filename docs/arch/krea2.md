@@ -44,7 +44,7 @@ In the Models panel, create a new model with:
 - **Diffusion model (UNet):** `krea2_turbo_fp8_scaled.safetensors`
 - **CLIP / Text encoder:** `qwen3vl_4b_fp8_scaled.safetensors`
 - **VAE:** `qwen_image_vae.safetensors`
-- **Style reference LoRA:** *(optional)* `krea2_style_reference.safetensors`, for the adapter mode.
+- **Style reference LoRA:** *(optional)* `krea2_style_reference.safetensors`, for the reference adapter.
 - **Steps / CFG:** set on the workflow step. Defaults follow the file name: `raw` gives 52 steps at CFG 3.5,
   anything else the Turbo values (8 steps, CFG 1).
 - **Negative prompt:** only has an effect above CFG 1.0 — see Known Limitations.
@@ -81,12 +81,12 @@ denoise is 0.6.
 
 ### Adapter (style reference images)
 
-Supported through the official **style reference LoRA**. With **Image inputs** set to `Adapter`, the output
+Supported through the official **style reference LoRA**. With **Draw from a picture** set to *Reference adapter*, the output
 takes its style from up to three reference images while the prompt decides the content.
 
 1. Download `krea2_style_reference.safetensors` (0.46 GB) from [Comfy-Org/Krea-2](https://huggingface.co/Comfy-Org/Krea-2/tree/main/loras) into `models/loras/`.
 2. In the model editor, select it as **Style reference LoRA**.
-3. Set a workflow step's **Image inputs** to `Adapter`.
+3. In a workflow step, set **Draw from a picture** to *Reference adapter*.
 
 The graph follows ComfyUI's template: `TextEncodeQwenImageEditPlus` attaches the references to the prompt,
 `FluxKontextMultiReferenceLatentMethod` marks them as references, and sampling runs through `CFGGuider` +

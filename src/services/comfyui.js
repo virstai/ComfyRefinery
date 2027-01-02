@@ -190,11 +190,15 @@ async function getOutputImages(promptId) {
   const data = await res.json();
   const entry = data[promptId];
   if (!entry) throw new Error('No history entry for prompt');
+  // Previews (type 'temp') are the control maps the graph extracted, keyed by node id.
   const images = [];
-  for (const out of Object.values(entry.outputs || {})) {
-    if (out.images) images.push(...out.images);
+  const maps   = {};
+  for (const [nodeId, out] of Object.entries(entry.outputs || {})) {
+    for (const img of out.images ?? []) {
+      if (img.type === 'temp') maps[nodeId] = img; else images.push(img);
+    }
   }
-  return { images };
+  return { images, maps };
 }
 
 async function getOutputVideos(promptId) {
@@ -267,15 +271,17 @@ function listLoras() {
   return fetchInputList('LoraLoader', 'lora_name');
 }
 
-// Safetensors header metadata for a lora file (ComfyUI /view_metadata endpoint).
+// Safetensors header metadata for a file in a models folder (ComfyUI /view_metadata endpoint).
 // Returns null when the endpoint or file is unavailable.
-async function getLoraMetadata(filename) {
+async function getMetadata(folder, filename) {
   try {
-    const res = await fetch(`${baseUrl()}/view_metadata/loras?filename=${encodeURIComponent(filename)}`);
+    const res = await fetch(`${baseUrl()}/view_metadata/${folder}?filename=${encodeURIComponent(filename)}`);
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
 }
+
+const getLoraMetadata = filename => getMetadata('loras', filename);
 
 // Whether a node class is installed (used to detect optional custom node packs).
 async function hasNode(nodeType) {
@@ -380,4 +386,4 @@ async function interrupt() {
   try { await fetch(`${baseUrl()}/interrupt`, { method: 'POST' }); } catch { /* best effort */ }
 }
 
-module.exports = { generate, generateVideo, getOutputVideos, getAssets, getDevices, getSystemStats, getNodeInfo, fetchInputList, listLoras, getLoraMetadata, hasNode, uploadImage, interrupt };
+module.exports = { generate, generateVideo, getOutputVideos, getAssets, getDevices, getSystemStats, getNodeInfo, fetchInputList, listLoras, getMetadata, getLoraMetadata, hasNode, uploadImage, interrupt };

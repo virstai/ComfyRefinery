@@ -17,7 +17,7 @@
       <!-- ── Generate step ──────────────────────────────────────────────── -->
       <template v-if="step.type !== 'upscale' && step.type !== 'video'">
         <label>Model
-          <select v-model="step.modelId">
+          <select v-model="step.modelId" @change="onModelChange(si)">
             <option value="">— select model —</option>
             <template v-for="(m, id) in config.models" :key="id">
               <option v-if="!archMeta[m.architecture]?.videoArch" :value="id">
@@ -26,6 +26,7 @@
             </template>
           </select>
         </label>
+        <p v-if="step.swapped" class="hint">{{ step.swapped }}</p>
 
         <div class="row">
           <label>Width  <input type="number" v-model.number="step.width"  step="64" :placeholder="archDefault(si, 'width')"></label>
@@ -69,16 +70,14 @@
         <div class="review-block">
           <strong>Image inputs</strong>
           <label v-if="config.llmExtras !== false" class="checkbox-label">
-            <input type="checkbox" v-model="step.visionNotes"> Pass references to LLM for composition guidance
+            <input type="checkbox" v-model="step.visionNotes"> Show uploaded pictures to the LLM for guidance
           </label>
           <div class="row" style="margin-top:4px">
-            <label>Mode
+            <label>Draw from a picture
               <select v-model="step.imageMode">
-                <option value="txt2img">Ignore (prompt only)</option>
-                <option value="init-image">Init-image (img2img)</option>
-                <option v-if="archCap(si, 'adapter')" value="adapter">Adapter</option>
-                <option v-if="archCap(si, 'tileControlNet')" value="tile">Tile ControlNet</option>
-                <option v-if="archCap(si, 'structuralControlNet')" value="structural">Structural ControlNet</option>
+                <option value="txt2img">None (prompt only)</option>
+                <option value="init-image">Start from the picture (img2img)</option>
+                <option v-if="archCap(si, 'adapter')" value="adapter">Reference adapter (style, subject)</option>
               </select>
             </label>
             <label v-if="si > 0 && step.imageMode !== 'txt2img'">Picture to use
@@ -89,21 +88,20 @@
             <label v-if="step.imageMode === 'init-image'">Denoise
               <input type="number" v-model.number="step.imageDenoise" min="0.01" max="1" step="0.05" :placeholder="si > 0 ? '0.5' : '0.6'">
             </label>
-            <label v-if="step.imageMode === 'tile' || step.imageMode === 'structural'">Strength
-              <input type="number" v-model.number="step.imageStrength" min="0" max="2" step="0.05" :placeholder="step.imageMode === 'structural' ? '0.9' : '0.5'">
-            </label>
-            <label v-if="step.imageMode === 'structural'">End at (0–1)
-              <input type="number" v-model.number="step.imageEndPercent" min="0.1" max="1" step="0.05" :placeholder="['sd15', 'sdxl'].includes(stepArch(si)) ? '0.65' : '1'">
-            </label>
-            <label v-if="step.imageMode === 'tile'">Denoise
-              <input type="number" v-model.number="step.imageDenoise" min="0.01" max="1" step="0.05" placeholder="0.65">
-            </label>
+            <template v-if="step.imageMode === 'adapter' && adapterFile(si)">
+              <label>Adapter file
+                <select v-model="step.adapterModel">
+                  <option value="">— select —</option>
+                  <option v-for="a in adaptersFor(si)" :key="a.filename" :value="a.filename">{{ a.label }}</option>
+                </select>
+              </label>
+              <label v-if="adapterFile(si).weight">Adapter weight
+                <input type="number" v-model.number="step.adapterWeight" min="0" max="2" step="0.05" :placeholder="componentState.adapters[step.adapterModel]?.weight ?? adapterFile(si).weight">
+              </label>
+            </template>
           </div>
-          <p v-if="step.imageMode === 'structural'" class="hint">
-            Copies the layout of the picture; the prompt decides what is drawn. The weights and preprocessor are set on the model (Models panel). Strength: how firmly the layout is held. End at: the part of the steps it stays active for, so 0.65 lets go after 65% and leaves more freedom in faces and details.
-          </p>
-          <p v-if="imageModeMissingModel(si)" class="hint" style="color:var(--warning, #d97706)">
-            This model has no {{ imageModeMissingModel(si) }} weights selected, so the picture will be ignored. Select them in the Models panel.
+          <p v-if="step.imageMode === 'adapter' && adapterFile(si) && !adaptersFor(si).length" class="hint" style="color:var(--warning, #d97706)">
+            ComfyUI has no adapter file for this model. Add one, then press Rescan on the Components page.
           </p>
           <p class="hint" :style="si > 0 && step.imageMode === 'txt2img' ? 'color:var(--warning, #d97706)' : ''">{{ pictureHint(si) }}</p>
         </div>
@@ -131,35 +129,13 @@
             >Remove</button>
           </div>
           <button class="small secondary" style="margin-top:6px" @click="step.loras.push({ name: '', weight: 1.0 })">+ Add always-on LoRA</button>
-          <p v-if="!lorasForStep(si).length" class="hint">No LoRAs registered for this model's architecture — see the LoRAs panel.</p>
+          <p v-if="!lorasForStep(si).length" class="hint">No LoRAs registered for this model's architecture — see the Components page.</p>
         </div>
 
-        <!-- Pose ControlNet -->
-        <div class="review-block" v-if="archCap(si, 'controlNet')">
-          <strong>Pose ControlNet</strong>
-          <div class="row" style="margin-top:6px">
-            <label>Pose mode
-              <select v-model="step.poseMode">
-                <option value="off">Off</option>
-                <option value="auto">Auto (LLM decides)</option>
-                <option value="always">Always</option>
-              </select>
-            </label>
-            <template v-if="step.poseMode !== 'off'">
-              <label>Strength
-                <input type="number" v-model.number="step.cnStrength" min="0" max="2" step="0.05">
-              </label>
-            </template>
-          </div>
-          <p v-if="step.poseMode !== 'off'" class="hint">
-            A pose draft is rendered with this step's model from a detection-friendly prompt
-            (plain background, photo rendering; supports any framing and multiple subjects), the
-            skeleton is extracted with DWPose, and the main generation follows it via ControlNet.
-            The ControlNet weights are selected in the generation model's settings (Models panel).
-            Strength below ~1.0 lets the prompt override the pose. If no pose can be extracted,
-            the step fails rather than continuing.
-          </p>
-        </div>
+        <ControlNetCards
+          v-if="archCap(si, 'controlNet')" :controls="step.controls" :model="config.models?.[step.modelId]"
+          :later="si > 0" :start-image="step.imageMode === 'init-image'"
+        />
 
       </template>
 
@@ -291,7 +267,7 @@
             >Remove</button>
           </div>
           <button class="small secondary" style="margin-top:6px" @click="step.loras.push({ name: '', weight: 1.0 })">+ Add always-on LoRA</button>
-          <p v-if="!lorasForStep(si).length" class="hint">No LoRAs registered for this model's architecture — see the LoRAs panel.</p>
+          <p v-if="!lorasForStep(si).length" class="hint">No LoRAs registered for this model's architecture — see the Components page.</p>
         </div>
 
         <p class="hint">
@@ -339,7 +315,9 @@
 <script setup>
 import { reactive, computed, watch, ref, onMounted } from 'vue';
 import { SOURCE_LABELS } from '../picture.js';
-import { saveWorkflow, deleteWorkflow, loadLoras } from '../stores/config.js';
+import ControlNetCards from './ControlNetCards.vue';
+import { controlFromDef, controlToDef, fitsArch, sizeProblem, sameKindFor } from '../controls.js';
+import { componentState, scanComponents, saveWorkflow, deleteWorkflow, loadLoras } from '../stores/config.js';
 
 const props = defineProps({
   workflowId: { type: String, default: null },
@@ -355,12 +333,8 @@ const upscaleModels = computed(() => {
   return Array.isArray(list) ? list : [];
 });
 
-const controlNetModels = computed(() => {
-  const list = props.assets?.comfyui?.controlNets;
-  return Array.isArray(list) ? list : [];
-});
-
 const loraRegistry = ref({});
+onMounted(() => scanComponents().catch(() => {}));
 onMounted(async () => { loraRegistry.value = await loadLoras().catch(() => ({})); });
 
 function lorasForStep(si) {
@@ -374,10 +348,10 @@ function blankGenerateStep() {
     modelId: '', width: '', height: '', steps: '', cfgScale: '', guidance: '',
     sampler: '', scheduler: '', negativePrompt: '', refinerSwitchAt: '',
     maxIterations: '', humanReview: false, gracePeriod: '',
-    imageMode: 'txt2img', pictureSource: '', imageDenoise: '', imageStrength: '', imageEndPercent: '',
+    imageMode: 'txt2img', pictureSource: '', imageDenoise: '', adapterModel: '', adapterWeight: '',
     visionNotes: false,
     loras: [], llmLoras: false,
-    poseMode: 'off', cnStrength: 1.0,
+    controls: [], swapped: '',
   };
 }
 
@@ -455,14 +429,10 @@ function stepFromDef(s) {
   }
   // Unified image mode: chain strategy takes priority over reference strategy
   const chainMode    = s.chainStrategy?.mode;
-  const hasTileRef   = s.controlNet?.tile?.enabled;
-  const structRef    = s.controlNet?.structural;
-  const fallbackMode = hasTileRef ? 'tile'
-    : structRef?.enabled ? 'structural'
-    : (s.referenceStrategy?.diffusion?.mode
-       ?? s.referenceStrategy?.diffusion?.many?.mode  // back-compat
-       ?? s.referenceStrategy?.diffusion?.one?.mode   // back-compat
-       ?? 'txt2img');
+  const fallbackMode = s.referenceStrategy?.diffusion?.mode
+    ?? s.referenceStrategy?.diffusion?.many?.mode  // back-compat
+    ?? s.referenceStrategy?.diffusion?.one?.mode   // back-compat
+    ?? 'txt2img';
   return {
     type:           'generate',
     modelId:        s.modelId              ?? '',
@@ -483,16 +453,16 @@ function stepFromDef(s) {
                        ?? s.referenceStrategy?.diffusion?.one?.denoise   // back-compat
                        ?? s.referenceStrategy?.diffusion?.many?.denoise) // back-compat
                        ?? '',
-    imageStrength:     s.chainStrategy?.tileStrength ?? s.chainStrategy?.strength ?? s.controlNet?.tile?.strength ?? structRef?.strength ?? '',
-    imageEndPercent:   s.chainStrategy?.endPercent ?? structRef?.endPercent ?? '',
     maxIterations:   s.review?.maxIterations ?? '',
     humanReview:     s.review?.humanReview   ?? false,
     gracePeriod:     s.review?.gracePeriod   ?? '',
     visionNotes:     s.referenceStrategy?.visionNotes ?? false,
     loras:           (s.loras ?? []).map(l => ({ ...l })),
     llmLoras:        s.llmLoras ?? false,
-    poseMode:        s.controlNet?.poseMode  ?? 'off',
-    cnStrength:      s.controlNet?.strength  ?? 1.0,
+    adapterModel:    s.adapter?.model  ?? '',
+    adapterWeight:   s.adapter?.weight ?? '',
+    controls:        (s.controls ?? []).map(controlFromDef),
+    swapped:         '',
   };
 }
 
@@ -559,7 +529,7 @@ function pictureSource(si) {
 
 function pictureHint(si) {
   const ignore = form.steps[si].imageMode === 'txt2img';
-  if (si === 0) return ignore ? 'Draws from the prompt only. Uploaded references are not used to draw.' : 'Uses the reference you upload in the prompt bar. Without one it draws from the prompt only.';
+  if (si === 0) return ignore ? 'Draws from the prompt. ControlNets below take their own pictures.' : 'Uses the reference you upload in the prompt bar. Without one it draws from the prompt only.';
   if (ignore) return "This step does not build on the step before it: it draws from the prompt only. Pick a mode to pass the previous step's result on.";
   const end = ' You can change this for a single session in the run view.';
   return {
@@ -569,14 +539,23 @@ function pictureHint(si) {
   }[pictureSource(si)] + end;
 }
 
-// Tile and structural modes need weights set on the model; without them the image is dropped.
-function imageModeMissingModel(si) {
+const adapterFile = si => props.archMeta[stepArch(si)]?.adapterFile ?? null;
+const adaptersFor = si => Object.values(componentState.adapters).filter(a => a.architecture === stepArch(si));
+
+// A step keeps its ControlNets and adapter when the model changes: files that do not fit the
+// new one are replaced with the same kind made for it.
+function onModelChange(si) {
   const step  = form.steps[si];
-  const model = props.config.models?.[step?.modelId];
-  if (!model) return null;
-  if (step.imageMode === 'structural' && archCap(si, 'structuralControlNet') && !model.structuralControlNetModel) return 'Structural ControlNet';
-  if (step.imageMode === 'tile'       && archCap(si, 'tileControlNet')       && !model.tileControlNetModel)       return 'Tile ControlNet';
-  return null;
+  const model = props.config.models?.[step.modelId];
+  const swaps = [];
+  for (const c of step.controls) {
+    const entry = componentState.controlNets[c.model];
+    if (!entry || (fitsArch(entry, model?.architecture, componentState.kinds) && !sizeProblem(entry, model))) continue;
+    const other = sameKindFor(entry, model, componentState);
+    if (other) { c.model = other.filename; c.preprocessor = ''; swaps.push(other.label); }
+  }
+  if (adapterFile(si) && !adaptersFor(si).some(a => a.filename === step.adapterModel)) step.adapterModel = adaptersFor(si)[0]?.filename ?? '';
+  step.swapped = swaps.length ? `Changed to the files for this model: ${swaps.join(', ')}.` : '';
 }
 
 function archCap(si, name) {
@@ -636,6 +615,15 @@ async function save() {
   if (form.steps.some(s => s.type === 'video' && !s.modelId)) {
     return alert('Select a video model for the video step.');
   }
+  for (const [si, s] of form.steps.entries()) {
+    if (s.type !== 'generate' || !archCap(si, 'controlNet')) continue;
+    for (const c of s.controls) {
+      if (!c.model) return alert(`Step ${si + 1}: pick a file for every ControlNet, or remove it.`);
+      const entry = componentState.controlNets[c.model];
+      if (entry && !fitsArch(entry, stepArch(si), componentState.kinds)) return alert(`Step ${si + 1}: "${entry.label}" does not work with this step's model. Pick another ControlNet or remove it.`);
+      if (c.picture === 'saved' && !c.image) return alert(`Step ${si + 1}: choose the picture for "${entry?.label ?? c.model}".`);
+    }
+  }
   const videoIdx = form.steps.findIndex(s => s.type === 'video');
   if (videoIdx !== -1 && videoIdx !== form.steps.length - 1) {
     return alert('The video step must be the last step in the workflow.');
@@ -691,40 +679,13 @@ async function save() {
 
     const caps = capsForModel(s.modelId);
     // Fall back to txt2img if the chosen mode requires a capability the model lacks
-    const imageMode = (s.imageMode === 'adapter'    && !caps.adapter)            ? 'txt2img'
-                    : (s.imageMode === 'tile'        && !caps.tileControlNet)     ? 'txt2img'
-                    : (s.imageMode === 'structural'  && !caps.structuralControlNet) ? 'txt2img'
-                    : (s.imageMode || 'txt2img');
+    const imageMode = s.imageMode === 'adapter' && !caps.adapter ? 'txt2img' : (s.imageMode || 'txt2img');
 
     // Chain strategy (only meaningful when not the first step)
     const chainStrategy = si > 0 ? {
       mode: imageMode,
-      ...((imageMode === 'init-image' || imageMode === 'tile') && s.imageDenoise !== '' && { denoise: Number(s.imageDenoise) }),
-      ...(imageMode === 'tile'       && s.imageStrength !== '' && { tileStrength:  Number(s.imageStrength) }),
-      ...(imageMode === 'structural' && s.imageStrength   !== '' && { strength:    Number(s.imageStrength) }),
-      ...(imageMode === 'structural' && s.imageEndPercent !== '' && { endPercent:  Number(s.imageEndPercent) }),
+      ...(imageMode === 'init-image' && s.imageDenoise !== '' && { denoise: Number(s.imageDenoise) }),
     } : undefined;
-
-    // ControlNet: pose and/or tile / structural from references
-    const controlNetOut = {};
-    if (caps.controlNet && s.poseMode !== 'off') {
-      controlNetOut.poseMode = s.poseMode;
-      controlNetOut.strength = Number(s.cnStrength) || 1.0;
-    }
-    if (caps.tileControlNet && imageMode === 'tile') {
-      controlNetOut.tile = {
-        enabled: true,
-        ...(s.imageStrength !== '' && { strength: Number(s.imageStrength) }),
-        ...(s.imageDenoise  !== '' && { denoise:  Number(s.imageDenoise) }),
-      };
-    }
-    if (caps.structuralControlNet && imageMode === 'structural') {
-      controlNetOut.structural = {
-        enabled: true,
-        ...(s.imageStrength   !== '' && { strength:   Number(s.imageStrength) }),
-        ...(s.imageEndPercent !== '' && { endPercent: Number(s.imageEndPercent) }),
-      };
-    }
 
     return {
       type:    'generate',
@@ -746,14 +707,16 @@ async function save() {
       referenceStrategy: {
         visionNotes: s.visionNotes,
         diffusion: {
-          // tile/structural use CN nodes rather than diffusion routing; record as txt2img
-          mode: (imageMode === 'tile' || imageMode === 'structural') ? 'txt2img' : imageMode,
+          mode: imageMode,
           ...(imageMode === 'init-image' && { denoise: Number(s.imageDenoise) || 0.6 }),
         },
       },
       ...(caps.lora && lorasOut(s)),
       llmLoras: caps.lora ? s.llmLoras : false,
-      ...(Object.keys(controlNetOut).length && { controlNet: controlNetOut }),
+      ...(imageMode === 'adapter' && s.adapterModel && adapterFile(si) && { adapter: {
+        model: s.adapterModel, ...(s.adapterWeight !== '' && { weight: Number(s.adapterWeight) }),
+      } }),
+      ...(caps.controlNet && s.controls.length && { controls: s.controls.map(controlToDef) }),
     };
   });
 

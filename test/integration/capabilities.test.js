@@ -96,6 +96,6 @@ test('pose mode on chroma (no controlNet capability) fails the step with a clear
 
   const err = events.find(e => e.event === 'error');
   assert.ok(err, 'error event emitted');
-  assert.match(err.data.message, /not supported on the "chroma" architecture/);
+  assert.match(err.data.message, /not supported on Chroma/);
   assert.equal(comfyServer.prompts.length, 0, 'no generation ran');
 });

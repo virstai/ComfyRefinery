@@ -10,8 +10,10 @@
 //   lineart_anime     — smoother anime-style contours from already-stylized sources
 //   scribble   — loose hand-drawn lines; pairs with scribble / any-test LLLite weights
 //   pose       — DWPose skeleton
-//   none       — image is already a control map, passed through
+//   none       — image is already a control map; no node is added (lib/controls.js)
 //   canny      — avoid for style transfer: too rigid, over-constrains anatomy
+const PREPROCESSORS = ['depth', 'softedge', 'lineart_realistic', 'lineart_anime', 'canny', 'scribble', 'pose', 'none'];
+
 function buildPreprocessorNode(type, imageRef, resolution) {
   switch (type) {
     case 'depth':
@@ -33,12 +35,9 @@ function buildPreprocessorNode(type, imageRef, resolution) {
         image: imageRef, detect_hand: 'enable', detect_body: 'enable', detect_face: 'enable', resolution,
         bbox_detector: 'yolox_l.onnx', pose_estimator: 'dw-ll_ucoco_384.onnx',
       } };
-    case 'none':
-      // The image already is a control map (3D pose render, region colours, finished lineart…).
-      return { class_type: 'ImageScaleBy', inputs: { image: imageRef, upscale_method: 'lanczos', scale_by: 1.0 } };
     default:
       return { class_type: 'MiDaS-DepthMapPreprocessor', inputs: { image: imageRef, a: Math.PI * 2, bg_threshold: 0.1, resolution } };
   }
 }
 
-module.exports = { buildPreprocessorNode };
+module.exports = { buildPreprocessorNode, PREPROCESSORS };

@@ -5,24 +5,10 @@
 // er_sde is the recommended sampler (ComfyUI core).
 
 const { applyLoraChain } = require('./lib/loraChain');
-const { buildPreprocessorNode } = require('./lib/preprocessors');
+const { applyModelPatchControls } = require('./lib/controls');
 
 const imagePath = ref => ref.subfolder ? `${ref.subfolder}/${ref.filename}` : ref.filename;
 
-// Anima-LLLite control through ComfyUI core's ModelPatchLoader + AnimaLLLiteApply
-// (weights in models/model_patches/). Patches stack, so controls can be chained.
-function applyLLLite(nodes, { loaderId, applyId }, modelRef, imageRef, cn) {
-  nodes[loaderId] = { class_type: "ModelPatchLoader", inputs: { name: cn.model } };
-  nodes[applyId]  = { class_type: "AnimaLLLiteApply", inputs: {
-    model:         modelRef,
-    model_patch:   [loaderId, 0],
-    image:         imageRef,
-    strength:      cn.strength ?? 1.0,
-    start_percent: 0.0,
-    end_percent:   cn.endPercent ?? 1.0,
-  }};
-  return [applyId, 0];
-}
 const defaults = {
   width:          1024,
   height:         1024,
@@ -51,19 +37,8 @@ function build(params) {
   nodes["4"] = { class_type: "CLIPTextEncode", inputs: { text: p.positivePrompt, clip: clipRef } };
   nodes["5"] = { class_type: "CLIPTextEncode", inputs: { text: p.negativePrompt, clip: clipRef } };
 
-  // Pose (nodes 70–72): the skeleton is already extracted by the pose pre-pass.
-  if (p.controlNet?.image && p.controlNet?.model) {
-    nodes["70"] = { class_type: "LoadImage", inputs: { image: imagePath(p.controlNet.image) } };
-    modelRef = applyLLLite(nodes, { loaderId: "71", applyId: "72" }, modelRef, ["70", 0], p.controlNet);
-  }
-
-  // Structural (nodes 73–76): control map extracted from the image inside the graph.
-  if (p.structuralControlNet?.image && p.structuralControlNet?.model) {
-    const sc = p.structuralControlNet;
-    nodes["73"] = { class_type: "LoadImage", inputs: { image: imagePath(sc.image) } };
-    nodes["74"] = buildPreprocessorNode(sc.preprocessor ?? 'depth', ["73", 0], Math.max(p.width, p.height));
-    modelRef = applyLLLite(nodes, { loaderId: "75", applyId: "76" }, modelRef, ["74", 0], sc);
-  }
+  // Anima-LLLite ControlNets (nodes 700+) through ComfyUI core's nodes.
+  modelRef = applyModelPatchControls(nodes, p, modelRef, "AnimaLLLiteApply");
 
   // IP-Adapter (nodes 50–52, LuciferTC9527/ComfyUI-Anima_IP-Adapter). The apply node keeps
   // one set of image tokens per model, so a second apply would replace the first:
@@ -75,7 +50,7 @@ function build(params) {
     // so every later render on that checkpoint would change until the model is unloaded.
     nodes["52"] = { class_type: "AnimaIPAdapterApply", inputs: {
       model: modelRef, ip_adapter: ["50", 0], ref_image: ["51", 0],
-      strength: p.adapterWeight ?? 1.0, ref_image_size: 512, siglip_layer: -1,
+      strength: p.ipAdapterImages[0].weight ?? p.adapterWeight ?? 1.0, ref_image_size: 512, siglip_layer: -1,
       ip_cfg_scale: 4.0, ip_cfg_separate: false, gray_null: false, use_lora: false,
     }};
     modelRef = ["52", 0];

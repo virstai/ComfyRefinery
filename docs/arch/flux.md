@@ -23,12 +23,15 @@ original `flux1-dev.safetensors` holds the diffusion model only; use it with opt
 | T5-XXL | `t5xxl_fp8_e4m3fn_scaled.safetensors` (5.2 GB) or `t5xxl_fp16.safetensors` (9.8 GB) | `models/text_encoders/` |
 | VAE | `ae.safetensors` | `models/vae/` |
 
-### Redux *(optional — adapter reference mode)*
+### Redux *(optional — reference adapter)*
 
 | Field | File | ComfyUI folder |
 |---|---|---|
 | Adapter model | `flux1-redux-dev.safetensors` | `models/style_models/` |
 | CLIP Vision | `sigclip_vision_patch14_384.safetensors` | `models/clip_vision/` |
+
+Press **Rescan** under **Components → Adapters**, and check there that the Redux file has its CLIP Vision file selected.
+Then set **Draw from a picture** to *Reference adapter* in the workflow step and pick Redux as the **Adapter file**.
 
 ## Where to download
 

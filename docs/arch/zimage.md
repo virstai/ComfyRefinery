@@ -64,16 +64,17 @@ Base need different files:
 | Turbo | `Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors` (2 GB) or the full `…-2.1-2602-8steps` (6.7 GB) | [alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1](https://huggingface.co/alibaba-pai/Z-Image-Turbo-Fun-Controlnet-Union-2.1) |
 | Base | `Z-Image-Fun-Controlnet-Union-2.1-lite.safetensors` (2 GB) or the full `…-2.1` (6.7 GB) | [alibaba-pai/Z-Image-Fun-Controlnet-Union-2.1](https://huggingface.co/alibaba-pai/Z-Image-Fun-Controlnet-Union-2.1) |
 
-1. Put the file in `models/model_patches/`.
-2. In the model editor, select it under **Pose ControlNet** (the pose comes from an automatic draft) and/or **Structural
-   ControlNet** (the layout comes from your picture), with the preprocessor for what you want to copy.
-3. Install [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) for the preprocessors.
-4. In a workflow step, set **Pose mode** to `auto` or `always`, or **Image inputs → Mode** to `Structural
-   ControlNet`. Structural follows the first reference image you upload, or the previous step's result in a later step
-   unless **Picture to use** says otherwise.
+1. Put the file in `models/model_patches/` and install [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux).
+2. Open **Components → ControlNets** and press **Rescan**.
+3. In the workflow's generate step, press **+ Add ControlNet** and pick the file. **Turn the picture into** chooses
+   what to copy: depth (the default), pose, soft edges, canny or scribble.
+4. Choose the **Picture it follows**: one you upload in the prompt bar, the previous step's result, or *A pose drawn
+   from the prompt*, which needs no picture.
 
-The recommended strength is 0.65–1.0. **End at** defaults to 1, which keeps the control active for all steps. The full files follow the map more closely than the lite ones. The
-`Tile` files in the same repos are not wired up.
+To follow two kinds at once, for example pose and depth, add the same file twice with different settings.
+
+The recommended strength is 0.65–1.0. **End at** defaults to 1, which keeps the control active for all steps. The full
+files follow the map more closely than the lite ones. The `Tile` files in the same repos are not wired up.
 
 ### Adapter (reference images)
 

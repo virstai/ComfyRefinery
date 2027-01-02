@@ -1,7 +1,7 @@
 'use strict';
 
 const { applyLoraChain } = require('./lib/loraChain');
-const { buildPreprocessorNode } = require('./lib/preprocessors');
+const { applyModelPatchControls } = require('./lib/controls');
 
 // Z-Image (Base and Turbo). Defaults suit Base; Turbo wants 8 steps at CFG 1.
 const defaults = {
@@ -15,17 +15,6 @@ const defaults = {
 };
 
 const imagePath = ref => ref.subfolder ? `${ref.subfolder}/${ref.filename}` : ref.filename;
-
-// Z-Image Fun ControlNets are model patches (models/model_patches/) that take the control map
-// through the VAE. One union file covers pose, depth, canny, soft edge and scribble.
-function applyFunControl(nodes, { loaderId, applyId }, modelRef, imageRef, cn) {
-  nodes[loaderId] = { class_type: "ModelPatchLoader", inputs: { name: cn.model } };
-  nodes[applyId]  = { class_type: "QwenImageDiffsynthControlnet", inputs: {
-    model: modelRef, model_patch: [loaderId, 0], vae: ["3", 0], image: imageRef,
-    strength: cn.strength ?? 1.0, start_percent: 0.0, end_percent: cn.endPercent ?? 1.0,
-  }};
-  return [applyId, 0];
-}
 
 function build(params) {
   const p    = { ...defaults, ...params };
@@ -49,19 +38,9 @@ function build(params) {
     ? { class_type: "CLIPTextEncode",      inputs: { text: p.negativePrompt ?? '', clip: clipRef } }
     : { class_type: "ConditioningZeroOut", inputs: { conditioning: ["5", 0] } };
 
-  // Pose (nodes 70–72): the skeleton is already extracted by the pose pre-pass.
-  if (p.controlNet?.image && p.controlNet?.model) {
-    nodes["70"] = { class_type: "LoadImage", inputs: { image: imagePath(p.controlNet.image) } };
-    modelRef = applyFunControl(nodes, { loaderId: "71", applyId: "72" }, modelRef, ["70", 0], p.controlNet);
-  }
-
-  // Structural (nodes 73–76): control map extracted from the image inside the graph.
-  if (p.structuralControlNet?.image && p.structuralControlNet?.model) {
-    const sc = p.structuralControlNet;
-    nodes["73"] = { class_type: "LoadImage", inputs: { image: imagePath(sc.image) } };
-    nodes["74"] = buildPreprocessorNode(sc.preprocessor ?? 'depth', ["73", 0], Math.max(p.width, p.height));
-    modelRef = applyFunControl(nodes, { loaderId: "75", applyId: "76" }, modelRef, ["74", 0], sc);
-  }
+  // Z-Image Fun ControlNets (nodes 700+) take the control map through the VAE. One union file
+  // covers pose, depth, canny, soft edge and scribble.
+  modelRef = applyModelPatchControls(nodes, p, modelRef, "QwenImageDiffsynthControlnet", { vae: ["3", 0] });
 
   let latentRef;
   let denoise;

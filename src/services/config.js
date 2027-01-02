@@ -1,6 +1,8 @@
 'use strict';
 
 const { normalizeDevices } = require('../workflows/lib/devicePlacement');
+const { archMeta } = require('../workflows');
+const { convertConfig, isLegacy } = require('../lib/legacyControls');
 
 const fs   = require('fs');
 const path = require('path');
@@ -32,13 +34,17 @@ const GLOBAL_DEFAULTS = {
   models:                 {},
   workflows:              {},
   loras:                  {},
+  controlNets:            {},  // components of their own, see lib/controlNets.js
+  adapters:               {},
 };
 
 // Model loader fields only — sampling params live in workflow steps.
 const MODEL_LOADER_FIELDS = new Set([
   'id', 'label', 'architecture', 'checkpoint', 'unetName', 'unetName2', 'modelQuantization', 'vaePrecision', 'clipL', 't5xxl',
   'clipName', 'vaeName', 'vae', 'useRefiner', 'refinerCheckpoint',
-  'adapterModel', 'clipVisionModel', 'adapterWeight', 'controlNetModel', 'tileControlNetModel', 'structuralControlNetModel', 'structuralControlNetPreprocessor',
+  'clipVisionModel',
+  // before ControlNets and adapters were components; load() converts them
+  'adapterModel', 'adapterWeight', 'controlNetModel', 'tileControlNetModel', 'structuralControlNetModel', 'structuralControlNetPreprocessor',
   'distilledLoraName', 'distilledLoraName2', 'enableAudio',
   'upscaleModel', 'samplingMode',   // ltxvideo: spatial latent upscaler (two-stage) + distilled/full recipe
   'editLoraName', 'slg',   // MOSS-Image: edit LoRA for reference images, skip-layer guidance toggle
@@ -46,9 +52,12 @@ const MODEL_LOADER_FIELDS = new Set([
   'devices',   // per-component placement (ComfyUI-MultiGPU) — see workflows/lib/devicePlacement.js
 ]);
 
+function readFile() {
+  try { return JSON.parse(fs.readFileSync(configPath(), 'utf8')); } catch { return {}; /* no file yet */ }
+}
+
 function load() {
-  let saved = {};
-  try { saved = JSON.parse(fs.readFileSync(configPath(), 'utf8')); } catch { /* no file yet */ }
+  const saved = readFile();
 
   const merged = {
     ...GLOBAL_DEFAULTS,
@@ -64,12 +73,15 @@ function load() {
   // Back-compat: configs written before llmModel was introduced used ollamaModel.
   if (!merged.llmModel && merged.ollamaModel) merged.llmModel = merged.ollamaModel;
 
-  return merged;
+  return convertConfig(merged, archMeta);
 }
 
 function save(updates) {
   const next = { ...load(), ...updates };
   fs.mkdirSync(dataDir(), { recursive: true });
+  // The first save after an update writes the converted config: keep the old one once.
+  const backup = path.join(dataDir(), 'config.before-components.json');
+  if (!fs.existsSync(backup) && isLegacy(readFile())) fs.copyFileSync(configPath(), backup);
   fs.writeFileSync(configPath(), JSON.stringify(next, null, 2));
   return next;
 }

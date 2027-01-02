@@ -6,6 +6,7 @@ const skills   = require('../services/skills');
 const { buildWorkflow, getDefaults, archMeta } = require('../workflows');
 const { parsePromptResponse } = require('../lib/parsers');
 const { imageSize, fitToBudget, roundToMultiple } = require('../lib/imageSize');
+const { refsFor, fullPicture } = require('../lib/picture');
 const { LOCAL_PREAMBLE }      = require('../services/skillRefresher');
 
 function label(stepDef, cfg) {
@@ -127,6 +128,7 @@ async function prepare(stepDef, ctx, _previousIterations, onToken) {
   let inputBuffer   = null;
 
   const archInfo = archMeta[architecture] ?? {};
+  const uploads  = refsFor(ctx.references, 'video').map(fullPicture);
   const warnings = [];
 
   if (ctx.inputImage) {
@@ -141,7 +143,7 @@ async function prepare(stepDef, ctx, _previousIterations, onToken) {
     inputBuffer = Buffer.from(await res.arrayBuffer());
     inputRef = await comfyui.uploadImage(inputBuffer, filename);
     isI2V    = true;
-  } else if (ctx.references?.length) {
+  } else if (uploads.length) {
     if (archInfo.referenceToVideo && modelConfig.refUnetName) {
       // Some reference nodes need more than the Ref2VA weights (minimaxh3's
       // requires an audio VAE) — fail here, before the LLM call, naming the field.
@@ -151,7 +153,7 @@ async function prepare(stepDef, ctx, _previousIterations, onToken) {
           throw new Error(`${architecture} reference-to-video needs "${label}" set on model "${modelConfig.label ?? modelConfig.id}"`);
         }
       }
-      let refs = ctx.references;
+      let refs = uploads;
       if (archInfo.maxReferences && refs.length > archInfo.maxReferences) {
         warnings.push(`${architecture} accepts at most ${archInfo.maxReferences} reference images — using the first ${archInfo.maxReferences} of ${refs.length}`);
         refs = refs.slice(0, archInfo.maxReferences);
@@ -159,7 +161,7 @@ async function prepare(stepDef, ctx, _previousIterations, onToken) {
       referenceRefs = refs.map(ref => ({ filename: ref.filename, subfolder: ref.subfolder ?? '', type: ref.type ?? 'input' }));
       isR2V = true;
     } else {
-      const ref = ctx.references[0];
+      const ref = uploads[0];
       inputRef  = { filename: ref.filename, subfolder: ref.subfolder ?? '', type: ref.type ?? 'input' };
       isI2V     = true;
     }

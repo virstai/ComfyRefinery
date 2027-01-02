@@ -4,6 +4,7 @@ export const SOURCE_LABELS = {
   reference: 'Uploaded reference',
   both:      'Both',
 };
+// tile and structural: sessions from before ControlNets had their own pictures
 const MODE_LABELS = { 'init-image': 'img2img', adapter: 'adapter', tile: 'Tile ControlNet', structural: 'Structural ControlNet' };
 
 // "Previous step's result · img2img, denoise 0.5"

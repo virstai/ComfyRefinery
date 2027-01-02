@@ -23,9 +23,8 @@
 
 const express  = require('express');
 const router   = express.Router();
-const sharp    = require('sharp');
 const config   = require('../services/config');
-const comfyui  = require('../services/comfyui');
+const { uploadReference } = require('../services/referenceUpload');
 const queue    = require('../services/queue');
 const { Agent, fetch: undicicFetch } = require('undici');
 
@@ -37,18 +36,6 @@ const { Agent, fetch: undicicFetch } = require('undici');
 // different internal undici copy that rejects npm undici Agents).
 const longPollAgent = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
 const longFetch = (url, opts) => undicicFetch(url, { ...opts, dispatcher: longPollAgent });
-
-async function padToSquare(buffer) {
-  const { width, height } = await sharp(buffer).metadata();
-  if (width === height) return buffer;
-  const size = Math.max(width, height);
-  const left = Math.floor((size - width)  / 2);
-  const top  = Math.floor((size - height) / 2);
-  return sharp(buffer)
-    .extend({ top, bottom: size - height - top, left, right: size - width - left,
-              background: { r: 0, g: 0, b: 0, alpha: 1 } })
-    .toBuffer();
-}
 
 // ── Progress state (module-level; one active job at a time) ──────────────────
 
@@ -228,11 +215,9 @@ async function handleGenerationRequest(req, res) {
     const wf       = cfg.workflows?.[workflowId];
     const firstGen = (wf?.steps ?? []).find(s => s.type === 'generate');
     const diffMode = firstGen?.referenceStrategy?.diffusion?.mode;
-    if (diffMode === 'adapter' || diffMode === 'init-image') {
-      references = await Promise.all(rawImages.map(async (raw, i) => {
-        const buf = await padToSquare(Buffer.from(raw, 'base64'));
-        return comfyui.uploadImage(buf, `sdapi_ref_${i}.png`);
-      }));
+    const forControls = (wf?.steps ?? []).some(s => s.controls?.some(c => (c.picture ?? 'upload') === 'upload'));
+    if (diffMode === 'adapter' || diffMode === 'init-image' || forControls) {
+      references = await Promise.all(rawImages.map((raw, i) => uploadReference(Buffer.from(raw, 'base64'), `sdapi_ref_${i}.png`)));
       if (denoising_strength != null && diffMode === 'init-image') {
         overrides.denoise = Number(denoising_strength);
       }

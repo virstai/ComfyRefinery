@@ -7,7 +7,7 @@
 //    and every node class it emits is checked against ComfyUI's node index, so
 //    "available" means "this ComfyUI can run this arch's graph", not a hand-kept list;
 //  - PACKS below: the custom node packs that optional features (adapter modes,
-//    pose / structural ControlNet, device placement) pull in, with the nodes
+//    ControlNet, device placement) pull in, with the nodes
 //    they must provide and a link. `probe` builds the feature's graph so its
 //    nodes' inputs are checked too, not just their names.
 
@@ -20,21 +20,21 @@ const PACKS = [
     id: 'controlnet_aux', label: 'comfyui_controlnet_aux', url: 'https://github.com/Fannovel16/comfyui_controlnet_aux',
     nodes: ['DWPreprocessor', 'MiDaS-DepthMapPreprocessor', 'HEDPreprocessor', 'LineArtPreprocessor', 'AnimeLineArtPreprocessor', 'CannyEdgePreprocessor', 'ScribblePreprocessor'],
     features: [
-      { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'Pose ControlNet pre-pass (DWPose skeleton extraction)' },
-      { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'Structural ControlNet mode (depth / soft-edge / lineart / scribble / canny / pose preprocessors)' },
+      { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'ControlNet pose drafts (DWPose skeleton extraction)' },
+      { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'Turning photos and drawings into ControlNet maps (pose / depth / soft edge / line art / scribble / canny)' },
     ],
   },
   {
     id: 'anima_lllite', label: 'Anima LLLite (ComfyUI core ≥ 0.29)', url: 'https://github.com/Comfy-Org/ComfyUI',
     nodes: ['ModelPatchLoader', 'AnimaLLLiteApply'],
-    probe: { arch: 'anima', params: { controlNet: { image: PROBE_IMAGE, model: 'x.safetensors' } } },
-    features: [{ archs: ['anima'], feature: 'Pose and structural ControlNet (LLLite weights in models/model_patches/)' }],
+    probe: { arch: 'anima', params: { controls: [{ image: PROBE_IMAGE, model: 'x.safetensors' }] } },
+    features: [{ archs: ['anima'], feature: 'ControlNet (LLLite files in models/model_patches/)' }],
   },
   {
     id: 'zimage_control', label: 'Z-Image Fun ControlNet (ComfyUI core)', url: 'https://github.com/Comfy-Org/ComfyUI',
     nodes: ['ModelPatchLoader', 'QwenImageDiffsynthControlnet'],
-    probe: { arch: 'zimage', params: { controlNet: { image: PROBE_IMAGE, model: 'x.safetensors' } } },
-    features: [{ archs: ['zimage'], feature: 'Pose and structural ControlNet (union weights in models/model_patches/)' }],
+    probe: { arch: 'zimage', params: { controls: [{ image: PROBE_IMAGE, model: 'x.safetensors' }] } },
+    features: [{ archs: ['zimage'], feature: 'ControlNet (union file in models/model_patches/)' }],
   },
   {
     id: 'anima_ipadapter', label: 'ComfyUI-Anima_IP-Adapter', url: 'https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter',

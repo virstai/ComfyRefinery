@@ -3,7 +3,7 @@
     class="prompt-bar"
     @dragover.prevent="dragging = true"
     @dragleave.self="dragging = false"
-    @drop.prevent="e => { dragging = false; uploadFiles(e.dataTransfer.files); }"
+    @drop.prevent="e => { dragging = false; strip.add(e.dataTransfer.files); }"
   >
     <textarea
       v-model="genState.prompt"
@@ -14,28 +14,10 @@
       Prompt edited. <strong>Continue</strong>, <strong>↻ Redo</strong> and <strong>▶ From here</strong> use it for the next images in this session; <strong>Generate</strong> starts a new session with it.
     </p>
 
-    <div class="prompt-bar-actions">
-      <!-- Inline reference strip -->
-      <div class="prompt-bar-refs">
-        <div
-          v-for="(ref, i) in genState.references"
-          :key="ref.filename + i"
-          class="prompt-bar-ref-thumb"
-        >
-          <img :src="refUrl(ref)" :alt="`ref ${i + 1}`">
-          <div class="prompt-bar-ref-remove" @click="removeRef(i)">✕</div>
-        </div>
-        <div
-          class="prompt-bar-ref-add"
-          :title="uploading ? 'Uploading…' : 'Add reference images'"
-          @click="!uploading && fileInput.click()"
-        >
-          <span v-if="uploading" style="font-size:11px;color:var(--muted)">…</span>
-          <span v-else>+</span>
-        </div>
-        <input ref="fileInput" type="file" multiple accept="image/*" style="display:none" @change="onFileInput">
-      </div>
+    <!-- Pictures, and what each is used for -->
+    <PictureStrip ref="strip" @dropped="dragging = false" />
 
+    <div class="prompt-bar-actions">
       <!-- Session indicator -->
       <div v-if="loadedDesc" class="prompt-bar-session">
         <span class="prompt-bar-session-label">{{ truncate(loadedDesc, 50) }}</span>
@@ -83,6 +65,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { genState } from '../stores/generate.js';
+import PictureStrip from './PictureStrip.vue';
 
 const props = defineProps({
   running:    { type: Boolean, default: false },
@@ -105,39 +88,8 @@ const promptEdited = computed(() => !!props.sessionId && !props.running && genSt
   && !!genState.prompt.trim() && genState.prompt.trim() !== genState.sessionPrompt);
 
 const dragging  = ref(false);
-const uploading = ref(false);
-const fileInput = ref(null);
-
-function refUrl(ref) {
-  return `/api/image?filename=${encodeURIComponent(ref.filename)}&subfolder=${encodeURIComponent(ref.subfolder ?? '')}&type=${encodeURIComponent(ref.type ?? 'input')}`;
-}
-
-async function uploadFiles(files) {
-  if (!files.length) return;
-  uploading.value = true;
-  try {
-    const encoded = await Promise.all(Array.from(files).map(file => new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload  = () => resolve({ name: file.name, data: reader.result });
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    })));
-    const res = await fetch('/api/references/upload', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ files: encoded }),
-    });
-    if (!res.ok) throw new Error(`Upload failed: ${res.statusText}`);
-    genState.references.push(...await res.json());
-  } catch (err) {
-    alert(`Reference upload failed: ${err.message}`);
-  } finally {
-    uploading.value = false;
-    dragging.value  = false;
-  }
-}
-
-function onFileInput(e) { uploadFiles(e.target.files); e.target.value = ''; }
-function removeRef(i)   { genState.references.splice(i, 1); }
+const strip     = ref(null);
+const uploading = computed(() => !!strip.value?.uploading);
 
 function generate() {
   const desc = genState.prompt.trim();

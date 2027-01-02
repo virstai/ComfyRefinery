@@ -16,6 +16,7 @@ const { archMeta } = require('../workflows');
 const { parseReview } = require('../lib/parsers');
 const { createTimer } = require('../services/timing');
 const { pictureView, applyChoice, checkChoice } = require('../lib/picture');
+const { controlsView, checkControlChoice, applyControlChoices, cleanReferences } = require('../lib/controlNets');
 
 const sessions           = new Map(); // active sessions (in-memory cache)
 const pendingReviews     = new Map(); // `${sessionId}:${stepIndex}` → { resolve, reject }
@@ -70,9 +71,14 @@ const metaFor = (stepDef, cfg) => archMeta[cfg.models?.[stepDef.modelId]?.archit
 
 // Picture settings of a step for the run view. `changed`: this session overrides the workflow.
 function stepPicture(stepDef, index, stepData, cfg) {
-  const view = pictureView(stepDef, index, metaFor(stepDef, cfg));
-  return view && { ...view, changed: !!stepData.picture };
+  const view     = pictureView(stepDef, index, metaFor(stepDef, cfg));
+  const controls = controlsView(stepDef, index, cfg);
+  return (view || controls.length) ? { ...view, controls, changed: !!stepData.picture } : null;
 }
+
+// A session's own picture and ControlNet choices, laid over the workflow's step.
+const withChoices = (stepDef, index, cfg, choice) =>
+  applyControlChoices(applyChoice(stepDef, index, metaFor(stepDef, cfg), choice), choice?.controls);
 
 // ── Step execution ────────────────────────────────────────────────────────────────
 
@@ -158,7 +164,7 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
       console.log(`[${tag}] step ${stepIndex} iter ${iterNum}: queuing ComfyUI job…`);
 
       const workflow = stepType.buildComfyWorkflow(stepDef, prepResult, ctx);
-      const { images } = await timer.measure('generate', () => comfyui.generate(
+      const { images, maps } = await timer.measure('generate', () => comfyui.generate(
         workflow,
         pct => {
           emit(res, 'progress', { step: stepIndex, iteration: iterNum, pct });
@@ -226,16 +232,19 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
       console.log(`[${tag}] step ${stepIndex} iter ${iterNum}: verdict=${verdict} — ${diagnosis}`);
       const timings     = timer.result();
       const pictureUsed = stepType.pictureUsed?.(stepDef, ctx) ?? null;
+      const controls    = stepType.controlsUsed?.(prepResult, maps) ?? [];
       emit(res, 'review', { step: stepIndex, iteration: iterNum, verdict, diagnosis, timings,
         ...(reviewText ? { review: reviewText } : {}),
         ...(prepResult.params?.seed != null ? { seed: prepResult.params.seed } : {}),
         ...(pictureUsed ? { pictureUsed } : {}),
+        ...(controls.length ? { controlsUsed: controls } : {}),
         ...(prepResult.loras?.length ? { loras: prepResult.loras } : {}),
         ...(prepResult.poseImageUrl  ? { poseUsed: true }          : {}) });
 
       const iteration = { request: ctx.userPrompt, prompt: prepResult.prompt, imageUrl, verdict, diagnosis, timings };
       if (prepResult.params?.seed != null) iteration.seed = prepResult.params.seed;
       if (pictureUsed) iteration.pictureUsed = pictureUsed;
+      if (controls.length) iteration.controlsUsed = controls;
       if (prepResult.loras?.length) iteration.loras = prepResult.loras;
       if (prepResult.poseImageUrl) {
         iteration.poseUsed     = true;
@@ -419,7 +428,8 @@ async function runPipeline(session, pipelineDef, cfg, res, imageContext = [], op
   const startStep = opts.startStep ?? 0;
   const endStep   = opts.endStep ?? pipelineDef.length - 1;
   const abortController = new AbortController();
-  const ctx = { userPrompt: session.prompt, references: session.references ?? [], imageContext, cfg, signal: abortController.signal };
+  const ctx = { userPrompt: session.prompt, references: session.references ?? [], imageContext, cfg, signal: abortController.signal,
+    noGuidanceStep: !pipelineDef.some(s => s.type === 'generate' && s.referenceStrategy?.visionNotes) };
   // Partial re-run: chain from the kept output of the step before startStep
   if (opts.initialInputImage) ctx.inputImage = opts.initialInputImage;
 
@@ -612,7 +622,7 @@ function sessionPipeline(session, workflow, genParams = {}, review = {}) {
   const cfg   = config.load();
   // Picture choices made in the run view apply to this session only.
   const own   = buildPipelineFromWorkflow(workflow, genParams, review)
-    .map((s, i) => applyChoice(s, i, metaFor(s, cfg), session.steps?.[i]?.picture));
+    .map((s, i) => withChoices(s, i, cfg, session.steps?.[i]?.picture));
   return [...own, ...extra];
 }
 
@@ -640,8 +650,11 @@ router.post('/', async (req, res) => {
 
   if (config.needsLlm(cfg) && !cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured. Set it in Settings first.' });
 
-  const { prompt, references, overrides = {} } = req.body;
+  const { prompt, overrides = {} } = req.body;
   if (!prompt?.trim()) return res.status(400).json({ error: 'prompt is required' });
+  let references;
+  try { references = cleanReferences(req.body.references ?? []); }
+  catch (err) { return res.status(400).json({ error: err.message }); }
 
   const { genParams, review } = splitOverrides(overrides);
   const pipelineDef = buildPipelineFromWorkflow(workflow, genParams, review);
@@ -651,7 +664,7 @@ router.post('/', async (req, res) => {
     prompt:        prompt.trim(),
     workflowId:    workflow.id,
     workflowLabel: workflow.label,
-    references:    Array.isArray(references) ? references : [],
+    references,
     steps:         buildSessionSteps(pipelineDef, cfg),
     status:        'running',
     createdAt:     new Date().toISOString(),
@@ -710,12 +723,14 @@ async function resumeSession(req, res, { fromStep = 0, toStep = null } = {}) {
   }
 
   // The client sends the prompt and references it shows when they belong to this session.
-  const { references, prompt } = req.body;
+  const { prompt } = req.body;
+  let { references } = req.body;
   if (prompt !== undefined && !(typeof prompt === 'string' && prompt.trim())) {
     return res.status(400).json({ error: 'prompt must not be empty' });
   }
-  if (references !== undefined && !(Array.isArray(references) && references.every(r => typeof r?.filename === 'string'))) {
-    return res.status(400).json({ error: 'references must be a list of { filename, subfolder, type }' });
+  if (references !== undefined) {
+    try { references = cleanReferences(references); }
+    catch (err) { return res.status(400).json({ error: err.message }); }
   }
 
   let initialInputImage = null;
@@ -818,8 +833,11 @@ router.delete('/sessions/:id', (req, res) => {
 router.post('/run', async (req, res) => {
   const cfg = config.load();
 
-  const { prompt, references, imageContext, overrides = {}, humanReview, acceptanceGracePeriod, workflowId } = req.body;
+  const { prompt, imageContext, overrides = {}, humanReview, acceptanceGracePeriod, workflowId } = req.body;
   if (!prompt?.trim()) return res.status(400).json({ error: 'prompt is required' });
+  let references;
+  try { references = cleanReferences(req.body.references ?? []); }
+  catch (err) { return res.status(400).json({ error: err.message }); }
 
   let workflow;
   if (workflowId) {
@@ -844,7 +862,7 @@ router.post('/run', async (req, res) => {
     prompt:        prompt.trim(),
     workflowId:    workflow.id,
     workflowLabel: workflow.label,
-    references:    Array.isArray(references) ? references : [],
+    references,
     steps:         buildSessionSteps(pipelineDef, cfg),
     status:        'running',
     createdAt:     new Date().toISOString(),
@@ -959,7 +977,8 @@ router.put('/sessions/:id/steps/:index/steering', (req, res) => {
 
 // PUT /api/generate/sessions/:id/steps/:index/picture { source?, amount? } — which picture
 // a generate step works from ('previous' | 'reference' | 'both') and its denoise/strength,
-// for this session's next runs. An empty body goes back to the workflow's settings.
+// for this session's next runs. With { control: i, source?, strength? } it sets the picture and
+// strength of the step's i-th ControlNet instead. An empty body goes back to the workflow's settings.
 router.put('/sessions/:id/steps/:index/picture', (req, res) => {
   const session = sessions.get(req.params.id) ?? db.loadSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
@@ -971,14 +990,20 @@ router.put('/sessions/:id/steps/:index/picture', (req, res) => {
   const st       = session.steps?.[index];
   if (!stepDef || stepDef.type !== st?.type) return res.status(400).json({ error: `No step ${req.params.index} in this session's workflow` });
 
-  const meta = metaFor(stepDef, cfg);
-  let choice;
-  try { choice = checkChoice(req.body ?? {}, pictureView(stepDef, index, meta)); }
-  catch (err) { return res.status(400).json({ error: err.message }); }
-  if (Object.keys(choice).length) st.picture = { ...st.picture, ...choice }; else delete st.picture;
+  const body = req.body ?? {};
+  try {
+    if (body.control != null) {
+      const own = st.picture?.controls ?? {};
+      const set = checkControlChoice(body, controlsView(stepDef, index, cfg).find(c => c.index === body.control));
+      st.picture = { ...st.picture, controls: { ...own, [body.control]: { ...own[body.control], ...set } } };
+    } else {
+      const choice = checkChoice(body, pictureView(stepDef, index, metaFor(stepDef, cfg)));
+      if (Object.keys(choice).length) st.picture = { ...st.picture, ...choice }; else delete st.picture;
+    }
+  } catch (err) { return res.status(400).json({ error: err.message }); }
   sessions.set(session.id, session);
   db.saveSession(session, { touch: false });
-  res.json({ stepIndex: index, picture: stepPicture(applyChoice(stepDef, index, meta, st.picture), index, st, cfg) });
+  res.json({ stepIndex: index, picture: stepPicture(withChoices(stepDef, index, cfg, st.picture), index, st, cfg) });
 });
 
 // POST /api/generate/sessions/:id/refuse-accepted

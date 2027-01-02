@@ -34,8 +34,18 @@
             <label v-if="step.picture.amountLabel">{{ step.picture.amountLabel }}
               <input type="number" :min="step.picture.min" :max="step.picture.max" step="0.05" :value="step.picture.amount" :disabled="running" @change="savePicture(step, { amount: $event.target.value }, $event.target)">
             </label>
-            <button v-if="step.picture.changed" class="step-action-btn" :disabled="running" @click="savePicture(step, {})">Reset to workflow</button>
           </div>
+          <div v-for="c in sessionId ? step.picture?.controls ?? [] : []" :key="c.index" class="picture-row" :title="running ? 'Can be changed when the run is finished' : 'Applies to this session, from the next ↻ Redo, ▶ From here or Continue. Edit the workflow to change it for good.'">
+            <label>ControlNet {{ c.label }}
+              <select :value="c.source" :disabled="running" @change="savePicture(step, { control: c.index, source: $event.target.value })">
+                <option v-for="o in c.options" :key="o" :value="o">{{ CONTROL_SOURCES[o] }}{{ o === 'upload' ? ` (${c.slotLabel})` : '' }}</option>
+              </select>
+            </label>
+            <label v-if="c.source !== 'off'">Strength
+              <input type="number" min="0" max="2" step="0.05" :value="c.strength" :disabled="running" @change="savePicture(step, { control: c.index, strength: $event.target.value }, $event.target, c.strength)">
+            </label>
+          </div>
+          <button v-if="sessionId && step.picture?.changed" class="step-action-btn" style="margin:-4px 0 10px" :disabled="running" @click="savePicture(step, {})">Reset to workflow</button>
           <!-- Steering for the next take: a reaction to what the earlier steps produced -->
           <div v-if="step.type === 'video' && sessionId" class="steering-block">
             <textarea
@@ -107,17 +117,18 @@ import IterationCard from './IterationCard.vue';
 import DetailPane   from './DetailPane.vue';
 import { genState, rerunFrom, setStepPicture, setStepSteering } from '../stores/generate.js';
 import { SOURCE_LABELS } from '../picture.js';
+import { CONTROL_SOURCES } from '../controls.js';
 
-const showPicture = step => !!props.sessionId && !!step.picture && (step.picture.later || genState.references.length > 0);
+const showPicture = step => !!props.sessionId && !!step.picture?.mode && (step.picture.later || genState.references.length > 0);
 
-async function savePicture(step, choice, input = null) {
+async function savePicture(step, choice, input = null, before = step.picture.amount) {
   try {
     await setStepPicture(props.sessionId, step.index, choice);
     genState.status = Object.keys(choice).length
       ? `Step ${step.index + 1} changed — press ↻ Redo or ▶ From here to try it`
       : `Step ${step.index + 1} is back to the workflow's settings`;
   } catch (e) {
-    if (input) input.value = step.picture.amount;
+    if (input) input.value = before;
     genState.status = `Error: ${e.message}`;
   }
 }

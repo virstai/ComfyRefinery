@@ -272,115 +272,21 @@
       </div>
     </div>
 
-    <!-- Reference adapter (IPAdapter for sd15/sdxl/anima, Redux for flux/flux2) -->
-    <div v-if="adapterModelType">
-      <hr>
-      <strong>Reference adapter</strong>
-      <span class="hint"> — used when a workflow step is set to "adapter" mode for multiple references</span>
-      <label style="margin-top:8px">Adapter model
-        <select v-model="form.adapterModel">
-          <option value="">— none —</option>
-          <option v-for="m in adapterModelList" :key="m" :value="m">{{ m }}</option>
-        </select>
-        <span v-if="!adapterModelList.length" class="hint">
-          {{ adapterModelType === 'ipa' ? 'No IPAdapter models found (requires IPAdapter custom nodes).' : 'No Redux/style models found in ComfyUI.' }}
-        </span>
-      </label>
-      <label v-if="hasField('clipVisionModel')">CLIP Vision model
-        <div class="loader-row">
-          <select v-model="form.clipVisionModel">
-            <option value="">— none —</option>
-            <option v-for="m in files('clipVisionModels')" :key="m" :value="m">{{ m }}</option>
-          </select>
-          <select v-if="multiGpu" v-model="form.devices.clipVision" class="device-select" title="Device this component loads on (needs ComfyUI-MultiGPU)">
-            <option v-for="d in deviceOptions" :key="d.id" :value="d.id">{{ d.label }}</option>
-          </select>
-        </div>
-      </label>
-      <label v-if="hasField('adapterWeight')">Adapter weight <span class="hint">(0–1, distributed across all refs)</span>
-        <input type="number" v-model.number="form.adapterWeight" min="0" max="1" step="0.05" placeholder="0.6">
-      </label>
-    </div>
-
-    <!-- CLIP Vision without a reference adapter (HunyuanVideo I2V) -->
-    <label v-if="!adapterModelType && hasField('clipVisionModel')">CLIP Vision model <span class="hint">(image-to-video)</span>
+    <!-- CLIP Vision (HunyuanVideo I2V) -->
+    <label v-if="hasField('clipVisionModel')">CLIP Vision model <span class="hint">(image-to-video)</span>
       <select v-model="form.clipVisionModel">
         <option value="">— none —</option>
         <option v-for="m in files('clipVisionModels')" :key="m" :value="m">{{ m }}</option>
       </select>
     </label>
 
-    <!-- ControlNet (pose) -->
-    <div v-if="hasField('controlNetModel')">
-      <hr>
-      <strong>Pose ControlNet</strong>
-      <span class="hint"> — takes the pose from a draft the app renders by itself. Turn it on with Pose mode in a workflow step.</span>
-      <label style="margin-top:8px">Pose ControlNet model
-        <div class="loader-row">
-          <select v-model="form.controlNetModel">
-            <option value="">— none —</option>
-            <option v-for="m in files(cnKind)" :key="m" :value="m">{{ m }}</option>
-          </select>
-          <select v-if="multiGpu && cnKind === 'controlNets'" v-model="form.devices.controlNet" class="device-select" title="Device this component loads on (needs ComfyUI-MultiGPU)">
-            <option v-for="d in deviceOptions" :key="d.id" :value="d.id">{{ d.label }}</option>
-          </select>
-        </div>
-        <span v-if="!(assets.comfyui?.[cnKind] ?? []).length" class="hint">
-          No ControlNet models found in ComfyUI's {{ cnKind === 'modelPatches' ? 'models/model_patches' : 'models/controlnet' }} folder.
-        </span>
-      </label>
-      <p v-if="fieldHint('controlNetModel')" class="hint">{{ fieldHint('controlNetModel') }}</p>
-    </div>
-
-    <!-- Tile ControlNet (sd15/sdxl) -->
-    <div v-if="hasField('tileControlNetModel')">
-      <hr>
-      <strong>Tile ControlNet</strong>
-      <span class="hint"> — used when a workflow step uses tile mode for chain input or reference guidance</span>
-      <label style="margin-top:8px">Tile ControlNet model
-        <select v-model="form.tileControlNetModel">
-          <option value="">— none —</option>
-          <option v-for="m in files('controlNets')" :key="m" :value="m">{{ m }}</option>
-        </select>
-        <span v-if="!(assets.comfyui?.controlNets ?? []).length" class="hint">
-          No ControlNet models found in ComfyUI's models/controlnet folder.
-        </span>
-      </label>
-    </div>
-
-    <!-- Structural ControlNet (sd15/sdxl/anima) -->
-    <div v-if="hasField('structuralControlNetModel')">
-      <hr>
-      <strong>Structural ControlNet</strong>
-      <span class="hint"> — copies the layout of your own picture (or the previous step's result); the prompt decides what is drawn. Turn it on in a workflow step: Image inputs → Mode → Structural ControlNet.</span>
-      <label style="margin-top:8px">Structural ControlNet model
-        <select v-model="form.structuralControlNetModel">
-          <option value="">— none —</option>
-          <option v-for="m in files(cnKind)" :key="m" :value="m">{{ m }}</option>
-        </select>
-      </label>
-      <label v-if="form.structuralControlNetModel" style="margin-top:8px">Preprocessor
-        <select v-model="form.structuralControlNetPreprocessor">
-          <option value="depth">Depth (MiDaS) — matches depth CN models</option>
-          <option value="softedge">Soft edges (HED) — matches softedge CN models</option>
-          <option value="lineart_realistic">Lineart realistic — matches lineart CN models</option>
-          <option value="lineart_anime">Lineart anime — matches lineart CN models</option>
-          <option value="canny">Canny edges — matches canny CN models</option>
-          <option value="scribble">Scribble — matches scribble CN models</option>
-          <option value="pose">Pose (DWPose) — matches OpenPose CN models</option>
-          <option value="none">None — the image already is a control map</option>
-        </select>
-      </label>
-      <p v-if="fieldHint('structuralControlNetModel')" class="hint">{{ fieldHint('structuralControlNetModel') }}</p>
-      <p v-else class="hint">
-        Pick a depth or softedge CN trained for this checkpoint. For Illustrious XL:
-        <strong>illustriousXLv0.1_depth_midas_fp16</strong> (stronger spatial layout) or
-        <strong>illustriousXLv0.1_Softedge_fp16</strong> (looser, more style freedom).
-        The preprocessor must match the CN model — depth CN → MiDaS, softedge CN → HED.
-        Use a CN trained for the same base model — mismatched ones (e.g. windsingai tile) cause washed-out output.
-        See <em>docs/arch/sdxl.md</em> for download links.
-      </p>
-    </div>
+    <!-- ControlNets and adapters are picked in the workflow; only where they load is set here -->
+    <label v-for="d in partDevices" :key="d.role">{{ d.label }}
+      <select v-model="form.devices[d.role]" title="Device this component loads on (needs ComfyUI-MultiGPU)">
+        <option v-for="o in deviceOptions" :key="o.id" :value="o.id">{{ o.label }}</option>
+      </select>
+    </label>
+    <p v-if="usesComponents" class="hint" style="margin-top:12px">ControlNets and adapters are picked in the workflow step. What each file is for is on the Components page.</p>
 
     <!-- Skill section -->
     <div v-if="modelId && skillData" class="skill-section">
@@ -675,7 +581,7 @@ const form = reactive({
   label: '', architecture: '', splitLoad: false,
   checkpoint: '', unetName: '', unetName2: '', clipL: '', t5xxl: '', clipName: '', vaeName: '',
   vae: '', useRefiner: false, refinerCheckpoint: '',
-  adapterModel: '', clipVisionModel: '', adapterWeight: '', controlNetModel: '', tileControlNetModel: '', structuralControlNetModel: '', structuralControlNetPreprocessor: 'depth',
+  clipVisionModel: '',
   modelQuantization: '', vaePrecision: '',
   distilledLoraName: '', distilledLoraName2: '', enableAudio: false, upscaleModel: '', samplingMode: '', editLoraName: '', slg: true,
   refUnetName: '', audioVaeName: '', refDistilledLoraName: '',
@@ -700,7 +606,7 @@ function files(kind) {
   return [...tagged, ...current];
 }
 const filteredKinds = computed(() => !showAllFiles.value && arch.value
-  ? ['checkpoints', 'unets', 'clips', 'vaes', 'clipVisionModels', 'controlNets', 'modelPatches'].filter(k => (props.assets?.comfyui?.[k] ?? []).some(f => (fileTags.value[`${k}:${f}`] ?? []).includes(arch.value)))
+  ? ['checkpoints', 'unets', 'clips', 'vaes', 'clipVisionModels'].filter(k => (props.assets?.comfyui?.[k] ?? []).some(f => (fileTags.value[`${k}:${f}`] ?? []).includes(arch.value)))
   : []);
 
 const multiGpu = computed(() => !!props.assets?.comfyui?.multiGpu);
@@ -731,13 +637,7 @@ watch(() => props.model, m => {
   form.samplingMode      = m.samplingMode      ?? '';
   form.useRefiner        = !!m.refinerCheckpoint;
   form.refinerCheckpoint = m.refinerCheckpoint ?? '';
-  form.adapterModel              = m.adapterModel              ?? '';
-  form.controlNetModel           = m.controlNetModel           ?? '';
-  form.tileControlNetModel       = m.tileControlNetModel       ?? '';
-  form.structuralControlNetModel       = m.structuralControlNetModel       ?? '';
-  form.structuralControlNetPreprocessor = m.structuralControlNetPreprocessor ?? 'depth';
   form.clipVisionModel           = m.clipVisionModel           ?? '';
-  form.adapterWeight             = m.adapterWeight             ?? '';
   form.distilledLoraName         = m.distilledLoraName         ?? '';
   form.enableAudio               = !!m.enableAudio;
   form.editLoraName              = m.editLoraName              ?? '';
@@ -759,16 +659,12 @@ const showCheckpoint = computed(() => !isSplit.value && loadingMode.value !== ''
 const showSplitField = computed(() => isSplit.value);
 const archNotes      = computed(() => props.archMeta[arch.value]?.notes ?? null);
 
-// 'ipa' for sd15/sdxl, 'redux' for flux/flux2, falsy for others
-const adapterModelType = computed(() => props.archMeta[arch.value]?.fields?.adapterModel || null);
-const adapterModelList = computed(() => {
-  if (adapterModelType.value === 'ipa')   return props.assets?.comfyui?.ipAdapterModels ?? [];
-  if (adapterModelType.value === 'redux') return props.assets?.comfyui?.reduxModels ?? [];
-  return [];
-});
-
-// Asset list the arch's ControlNet weights come from (Anima LLLite files are model patches).
-const cnKind = computed(() => props.archMeta[arch.value]?.fields?.controlNetModel === 'model_patch' ? 'modelPatches' : 'controlNets');
+const archInfo       = computed(() => props.archMeta[arch.value] ?? {});
+const usesComponents = computed(() => !!(archInfo.value.capabilities?.controlNet || archInfo.value.adapterFile));
+const partDevices    = computed(() => (!multiGpu.value ? [] : [
+  ...(['sd15', 'sdxl'].includes(arch.value)           ? [{ role: 'controlNet', label: 'ControlNets load on' }] : []),
+  ...(archInfo.value.adapterFile?.kind === 'redux' ? [{ role: 'clipVision', label: "The adapter's CLIP Vision loads on" }] : []),
+]));
 
 function hasField(name) {
   return !!(props.archMeta[arch.value]?.fields?.[name]);
@@ -822,13 +718,7 @@ async function save() {
     devices:              { ...form.devices },   // server drops 'auto' entries
     vae:               form.vae              || null,
     refinerCheckpoint: (form.useRefiner && form.refinerCheckpoint) ? form.refinerCheckpoint : null,
-    adapterModel:              form.adapterModel              || null,
-    controlNetModel:           form.controlNetModel           || null,
-    tileControlNetModel:       form.tileControlNetModel       || null,
-    structuralControlNetModel:       form.structuralControlNetModel       || null,
-    structuralControlNetPreprocessor: form.structuralControlNetModel ? (form.structuralControlNetPreprocessor || 'depth') : null,
     clipVisionModel:           form.clipVisionModel           || null,
-    adapterWeight:     form.adapterWeight !== '' ? Number(form.adapterWeight) : null,
   };
 
   await saveModel(props.modelId, data);

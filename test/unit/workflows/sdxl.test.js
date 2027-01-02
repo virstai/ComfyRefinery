@@ -44,24 +44,25 @@ test('loras + ipadapter: unified loader patches the post-lora model', () => {
   assert.deepEqual(wf['5'].inputs.model,  ['52', 0]);
 });
 
-test('tile controlnet: nodes 60/61/62 present, image is rescaled, end_percent is 0.85', () => {
-  const wf = build({ ...BASE,
-    tileControlNet: { image: { filename: 'tile.png', subfolder: '' }, model: 'cn-tile.safetensors', strength: 0.7 },
-  });
-  assert.ok(wf['60'],  'LoadImage present');
-  assert.ok(wf['60r'], 'ImageScale present');
-  assert.ok(wf['61'],  'ControlNetLoader present');
-  assert.ok(wf['62'],  'ControlNetApplyAdvanced present');
-  assert.equal(wf['62'].inputs.end_percent, 0.85);
-  assert.equal(wf['62'].inputs.strength, 0.7);
-  // Positive/negative conditioning are replaced by the CN outputs
-  assert.deepEqual(wf['5'].inputs.positive, ['62', 0]);
-  assert.deepEqual(wf['5'].inputs.negative, ['62', 1]);
+test('ControlNets steer the conditioning of the base pass, in order', () => {
+  const image = { filename: 'tile.png', subfolder: '' };
+  const wf = build({ ...BASE, refinerCheckpoint: 'r.safetensors', controls: [
+    { image, model: 'cn-tile.safetensors', strength: 0.7, endPercent: 0.85 },
+    { image, model: 'cn-depth.safetensors', preprocessor: 'depth' },
+  ] });
+  const [tile, depth] = Object.values(wf).filter(n => n.class_type === 'ControlNetApplyAdvanced');
+  assert.equal(wf[tile.inputs.control_net[0]].inputs.control_net_name, 'cn-tile.safetensors');
+  assert.equal(wf[tile.inputs.image[0]].class_type, 'ImageScale');
+  assert.deepEqual([tile.inputs.strength, tile.inputs.end_percent], [0.7, 0.85]);
+  assert.equal(wf[depth.inputs.positive[0]], tile);
+  assert.deepEqual([wf['5'].inputs.positive[1], wf['5'].inputs.negative[1]], [0, 1]);
+  assert.equal(wf[wf['5'].inputs.positive[0]], depth);
+  assert.equal(wf['13'].inputs.positive[0], '11', 'the refiner keeps its own conditioning');
 });
 
-test('tile controlnet without a tile image: no CN nodes emitted', () => {
-  const wf = build({ ...BASE, tileControlNet: { model: 'cn-tile.safetensors' } });
-  assert.ok(!wf['62'], 'no ControlNetApplyAdvanced when image is missing');
+test('a ControlNet without a picture adds no nodes', () => {
+  const wf = build({ ...BASE, controls: [{ model: 'cn-tile.safetensors' }] });
+  assert.ok(!Object.values(wf).some(n => n.class_type.startsWith('ControlNet')));
 });
 
 test('refiner: both passes share one schedule and the switch point', () => {

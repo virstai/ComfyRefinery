@@ -9,6 +9,9 @@ const skills    = require('../services/skills');
 const { refreshSkill, MIN_ATTEMPTS } = require('../services/skillRefresher');
 const { architectures, archMeta, archVariants, getDefaults } = require('../workflows');
 const loraRegistry = require('../services/loraRegistry');
+const components   = require('../services/components');
+const { KINDS, SLOT_LABELS, workflowInputs } = require('../lib/controlNets');
+const { PREPROCESSORS } = require('../workflows/lib/preprocessors');
 
 // GET /api/sessions/config
 router.get('/config', (req, res) => res.json(config.load()));
@@ -49,6 +52,14 @@ router.post('/workflows', (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
+});
+
+// GET /api/sessions/workflows/:id/inputs — what uploaded pictures can be used for in this workflow
+router.get('/workflows/:id/inputs', (req, res) => {
+  const cfg = config.load();
+  const workflow = cfg.workflows?.[req.params.id];
+  if (!workflow) return res.status(404).json({ error: 'Workflow not found' });
+  res.json({ inputs: workflowInputs(workflow, cfg, archMeta) });
 });
 
 // DELETE /api/sessions/workflows/:id
@@ -196,6 +207,29 @@ router.put('/loras', (req, res) => {
   } catch (err) {
     res.status(400).json({ error: err.message });
   }
+});
+
+// ── ControlNets and adapters ───────────────────────────────────────────────────
+
+const componentLists = () => ({
+  controlNets: components.get('controlNets'), adapters: components.get('adapters'),
+  kinds: KINDS, slots: SLOT_LABELS, preprocessors: PREPROCESSORS,
+});
+
+// GET /api/sessions/components — known files, and the kinds and preprocessors to choose from
+router.get('/components', (req, res) => res.json(componentLists()));
+
+// POST /api/sessions/components/scan — add new files from ComfyUI, drop the ones that are gone
+router.post('/components/scan', async (req, res) => {
+  try { await components.scan(); res.json(componentLists()); }
+  catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// PUT /api/sessions/components — { type: 'controlNets' | 'adapters', filename, ...fields }
+router.put('/components', (req, res) => {
+  const { type, filename, ...data } = req.body ?? {};
+  try { res.json(components.update(type, filename, data)); }
+  catch (err) { res.status(400).json({ error: err.message }); }
 });
 
 // ── Architecture metadata ──────────────────────────────────────────────────────

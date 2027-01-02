@@ -32,26 +32,9 @@ test('adapter: enabled for sd15/sdxl/flux/flux2/anima/krea2/mossimage, disabled 
   }
 });
 
-test('controlNet (pose pre-pass): sd15, sdxl, anima, zimage; tileControlNet: sd15 and sdxl; structuralControlNet: also anima and zimage', () => {
-  const poseSupported = ['sd15', 'sdxl', 'anima', 'zimage'];
-  for (const arch of architectures) {
-    assert.equal(archMeta[arch].capabilities.controlNet, poseSupported.includes(arch), arch);
-  }
-  for (const arch of ['sd15', 'sdxl']) {
-    assert.equal(archMeta[arch].capabilities.tileControlNet,       true, `${arch} tileControlNet`);
-    assert.equal(archMeta[arch].capabilities.structuralControlNet, true, `${arch} structuralControlNet`);
-  }
-  for (const arch of ['flux', 'flux2', 'sd3', 'chroma', 'krea2', 'mossimage']) {
-    assert.equal(archMeta[arch].capabilities.tileControlNet,       undefined, `${arch} no tileControlNet`);
-    assert.equal(archMeta[arch].capabilities.structuralControlNet, undefined, `${arch} no structuralControlNet`);
-  }
-});
-
-test('anima and zimage: structural ControlNet, no tile; weights are model patches', () => {
-  for (const arch of ['anima', 'zimage']) {
-    assert.equal(archMeta[arch].capabilities.structuralControlNet, true);
-    assert.equal(archMeta[arch].capabilities.tileControlNet, undefined);
-    assert.equal(archMeta[arch].fields.controlNetModel, 'model_patch');
+test('controlNet: sd15, sdxl, anima, zimage', () => {
+  for (const arch of Object.keys(archMeta)) {
+    assert.equal(archMeta[arch].capabilities.controlNet, ['sd15', 'sdxl', 'anima', 'zimage'].includes(arch), arch);
   }
 });
 

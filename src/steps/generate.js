@@ -4,7 +4,9 @@ const skills = require('../services/skills');
 const agent  = require('../services/agent');
 const { buildWorkflow: buildArchWorkflow, getDefaults, archMeta } = require('../workflows');
 const { parsePromptResponse, REVIEW_FORMAT } = require('../lib/parsers');
-const { resolvePictures, pictureView } = require('../lib/picture');
+const { refsFor, fullPicture, resolvePictures, startImage, pictureView, imageMode } = require('../lib/picture');
+const { planControls, adapterFields } = require('../lib/controlNets');
+const { mapPreviewId } = require('../workflows/lib/controls');
 const { LOCAL_PREAMBLE } = require('../services/skillRefresher');
 const pose = require('../services/pose');
 const { catalogForArch, alwaysOnSection, addLoraTool, requestPoseTool, mergeLoras } = require('../lib/loraTools');
@@ -107,6 +109,21 @@ function buildReviewMessages(userPrompt, prompt, architecture, previousIteration
   ];
 }
 
+// Uploaded pictures the LLM should see in this step: those marked for it, in the steps that
+// pass references on. A workflow without such a step shows them in every generate step,
+// but only when they were marked on purpose.
+function guidanceRefs(stepDef, ctx) {
+  const refs = ctx.references ?? [];
+  if (stepDef.referenceStrategy?.visionNotes) return refsFor(refs, 'llm');
+  return ctx.noGuidanceStep ? refs.filter(r => r.uses?.llm) : [];
+}
+
+// What the user wants taken from each picture, as text next to the images.
+function guidanceText(refs, offset) {
+  const notes = refs.map((r, i) => r.note && `- Image ${offset + i + 1}: ${r.note}`).filter(Boolean);
+  return 'Reference images for composition guidance:' + (notes.length ? `\nWhat to take from them:\n${notes.join('\n')}` : '');
+}
+
 // Run the LLM to build/refine the prompt; return resolved generation params.
 async function prepare(stepDef, ctx, previousIterations, onToken) {
   const { userPrompt, modelConfig, skillId, cfg } = ctx;
@@ -125,19 +142,16 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   // ctx.imageContext — already-decoded base64 strings (e.g. from A1111 init_images), used directly.
   // ctx.references  — ComfyUI input refs that must be fetched from ComfyUI first.
   // Both sources are combined; either can be empty.
-  const refs = ctx.references ?? [];
-  if (cfg.llmExtras !== false && stepDef.referenceStrategy?.visionNotes && (refs.length > 0 || ctx.imageContext?.length > 0)) {
-    const direct  = ctx.imageContext ?? [];
-    const fetched = await Promise.all(refs.map(async ref => {
+  const refs   = guidanceRefs(stepDef, ctx);
+  const direct = (stepDef.referenceStrategy?.visionNotes && ctx.imageContext) || [];
+  if (cfg.llmExtras !== false && cfg.promptRefinement !== false && (refs.length > 0 || direct.length > 0)) {
+    const fetched = await Promise.all(refs.map(fullPicture).map(async ref => {
       const url = `${cfg.comfyuiUrl}/view?filename=${encodeURIComponent(ref.filename)}&subfolder=${encodeURIComponent(ref.subfolder ?? '')}&type=${encodeURIComponent(ref.type ?? 'input')}`;
       const r = await fetch(url);
       if (!r.ok) throw new Error(`Failed to fetch reference image: ${r.status}`);
       return Buffer.from(await r.arrayBuffer()).toString('base64');
     }));
-    const refImages = [...direct, ...fetched];
-    if (refImages.length) {
-      messages.splice(1, 0, { role: 'user', content: 'Reference images for composition guidance:', images: refImages });
-    }
+    messages.splice(1, 0, { role: 'user', content: guidanceText(refs, direct.length), images: [...direct, ...fetched] });
   }
 
   // ── Agent tools, assembled from the step's settings ─────────────────
@@ -154,21 +168,34 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   const poseState = { wantsPose: false, description: null };
   const warnings  = [];
   if (resolvePictures(stepDef, archMeta[architecture], ctx.chainedInputRef, ctx.references).fellBack) {
-    warnings.push('This step is set to use an uploaded reference, but there is none. It used the previous step\'s result.');
+    warnings.push('This step is set to use an uploaded reference, but there is none for it. It used the previous step\'s result.');
+  }
+  const meta      = archMeta[architecture];
+  const extraArgs = adapterFields(stepDef, cfg, architecture);
+  if (meta?.adapterFile && !extraArgs.adapterModel && imageMode(stepDef, !!ctx.chainedInputRef, meta) === 'adapter') {
+    warnings.push('This step uses a reference adapter, but no adapter file is picked, so the picture was not used. Pick one in the workflow step.');
+  }
+  // Fails here, before any LLM or GPU work, when a ControlNet does not fit the model.
+  const controls = planControls(stepDef, { cfg, modelConfig, meta, chained: ctx.chainedInputRef, references: ctx.references });
+  for (const c of controls) {
+    if (c.skipped) warnings.push(`ControlNet "${c.entry.label}" was skipped: ${c.skipped}.`);
+    else if (c.warning) warnings.push(c.warning);
   }
   const tools     = [];
-  const poseMode  = stepDef.controlNet?.poseMode;
+  const drafts    = controls.filter(c => c.source === 'draft');
+  const poseMode  = !drafts.length ? 'off' : drafts.some(c => c.when === 'always') ? 'always' : 'auto';
   if (catalog.length) tools.push(addLoraTool(catalog, llmChosen, warnings));
   // Offered in 'always' mode too: the agent supplies the pose description
   // even though the pose itself runs unconditionally.
-  if (poseMode === 'auto' || poseMode === 'always') tools.push(requestPoseTool(poseState));
+  if (poseMode !== 'off') tools.push(requestPoseTool(poseState));
 
   // Prompt refinement disabled: pass the user prompt as-is, no LLM call.
   if (cfg.promptRefinement === false) {
-    const params = { ...archDefaults, ...modelConfig, ...(stepDef.params ?? {}), positivePrompt: userPrompt };
+    const params = { ...archDefaults, ...modelConfig, ...extraArgs, ...(stepDef.params ?? {}), positivePrompt: userPrompt };
     return {
       prompt: userPrompt,
       params,
+      controls,
       loras:           mergeLoras(alwaysOn, []),
       wantsPose:       poseMode === 'always',
       poseDescription: userPrompt,
@@ -196,35 +223,23 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   const params = {
     ...archDefaults,
     ...modelConfig,
+    ...extraArgs,
     ...(stepDef.params ?? {}),
     positivePrompt: prompt,
   };
 
-  return { prompt, params, loras, wantsPose, poseDescription, warnings };
+  return { prompt, params, controls, loras, wantsPose, poseDescription, warnings };
 }
 
-// Optional pre-pass between prepare() and the main generation: pose ControlNet.
-// When a pose is wanted (mode 'always', or 'auto' + the LLM requested one) and
+// Optional pre-pass between prepare() and the main generation: the pose draft.
+// When a pose is wanted (a ControlNet whose draft runs always, or the LLM asked for one) and
 // cannot be produced, this THROWS — a workflow that asked for pose control must
 // not silently generate without it.
 // hooks.onStart fires once the pose run actually begins (drives the 'posing'
 // phase event); hooks.onProgress forwards ComfyUI sampling progress.
 async function prePass(stepDef, prepResult, ctx, hooks = {}) {
-  const cn = stepDef.controlNet;
-  if (!cn || !cn.poseMode || cn.poseMode === 'off') return null;
-  const arch = ctx.modelConfig?.architecture;
-  if (!archMeta[arch]?.capabilities?.controlNet) {
-    throw new Error(`Pose ControlNet is not supported on the "${arch}" architecture — set this step's pose mode to Off or use a model that supports it`);
-  }
-  const wanted = cn.poseMode === 'always' || (cn.poseMode === 'auto' && prepResult.wantsPose);
-  if (!wanted) return null;
-
-  // ControlNet weights live on the generation model's settings (legacy configs
-  // may still carry them on the workflow step).
-  const controlNetModel = ctx.modelConfig?.controlNetModel ?? cn.controlNetModel;
-  if (!controlNetModel) {
-    throw new Error(`Pose generation failed: no ControlNet model set on model "${ctx.modelConfig?.label ?? ctx.modelConfig?.id}" — select one in its model settings`);
-  }
+  const drafts = (prepResult.controls ?? []).filter(c => c.source === 'draft' && (c.when === 'always' || prepResult.wantsPose));
+  if (!drafts.length) return null;
 
   hooks.onStart?.();
   // The draft is rendered with the step's own generation model — it's already
@@ -239,136 +254,40 @@ async function prePass(stepDef, prepResult, ctx, hooks = {}) {
     onProgress: hooks.onProgress,
     signal: ctx.signal,
   });
-  prepResult.poseRef      = ref;
+  for (const c of drafts) c.image = ref;
   prepResult.poseImageUrl = imageUrl;
   return { poseImageUrl: imageUrl };
 }
 
+// Parameter each architecture takes its reference pictures in (adapter mode).
+const ADAPTER_PARAM = {
+  sd15: 'ipAdapterImages', sdxl: 'ipAdapterImages', anima: 'ipAdapterImages', flux: 'reduxImages',
+  flux2: 'referenceImages', mossimage: 'referenceImages', krea2: 'referenceImages',
+};
+
+const activeControls = prepareResult => (prepareResult.controls ?? []).filter(c => c.image);
+
 // Build the ComfyUI workflow graph for this iteration.
 function buildComfyWorkflow(stepDef, prepareResult, ctx) {
-  const rs   = stepDef.referenceStrategy?.diffusion;
-  const mode = rs?.mode;
-  const arch = ctx.modelConfig?.architecture;
-  const { chained, refs } = resolvePictures(stepDef, archMeta[arch], ctx.chainedInputRef, ctx.references);
+  const arch  = ctx.modelConfig?.architecture;
+  const meta  = archMeta[arch];
+  const { chained, refs } = resolvePictures(stepDef, meta, ctx.chainedInputRef, ctx.references);
+  const start = startImage(stepDef, meta, ctx.chainedInputRef, ctx.references);
 
-  let initImage                  = null;
-  let denoise                    = 0.6;
-  let adapterParams              = {};
-  let tileControlNetParams       = {};
-  let structuralControlNetParams = {};
-
-  // Reference-based routing
-  if (refs.length > 0 && mode === 'init-image') {
-    initImage = refs[0];
-    denoise   = rs.denoise ?? prepareResult.params.denoise ?? 0.6;
-  } else if (refs.length > 0 && mode === 'adapter' && archMeta[arch]?.capabilities?.adapter) {
-    // adapterModel/clipVisionModel come from ctx.modelConfig via buildArchWorkflow
-    if (arch === 'sd15' || arch === 'sdxl' || arch === 'anima') {
-      adapterParams = { ipAdapterImages: refs };
-    } else if (arch === 'flux') {
-      adapterParams = { reduxImages: refs };
-    } else if (arch === 'flux2' || arch === 'mossimage' || arch === 'krea2') {
-      adapterParams = { referenceImages: refs };
-    }
-    // Unknown arch: falls through to txt2img
-  }
-
-  // Chain input routing — how to use the previous step's output.
-  if (chained) {
-    const cs     = stepDef.chainStrategy;
-    const csMode = cs?.mode ?? 'init-image';
-
-    if (csMode === 'init-image') {
-      initImage = chained;
-      denoise   = cs?.denoise ?? stepDef.params?.chainDenoise ?? 0.5; // back-compat: chainDenoise in params
-    } else if (csMode === 'adapter' && archMeta[arch]?.capabilities?.adapter) {
-      if (arch === 'sd15' || arch === 'sdxl' || arch === 'anima') {
-        adapterParams = { ipAdapterImages: [chained, ...(adapterParams.ipAdapterImages ?? [])] };
-      } else if (arch === 'flux') {
-        adapterParams = { reduxImages: [chained, ...(adapterParams.reduxImages ?? [])] };
-      } else if (arch === 'flux2' || arch === 'mossimage' || arch === 'krea2') {
-        adapterParams = { referenceImages: [chained, ...(adapterParams.referenceImages ?? [])] };
-      }
-    } else if (csMode === 'tile' && archMeta[arch]?.capabilities?.tileControlNet) {
-      const tileModel = cs?.tileModel || ctx.modelConfig?.tileControlNetModel;
-      if (tileModel) {
-        // Tile CN is designed for img2img — use the chained image as init so SDXL
-        // has a real content anchor instead of fighting random noise. Without this,
-        // the CN conditioning vs empty latent tension causes black images.
-        initImage = chained;
-        denoise   = cs?.denoise ?? 0.65;
-        tileControlNetParams = {
-          tileControlNet: { image: chained, model: tileModel, strength: cs?.tileStrength ?? 0.5 },
-        };
-      }
-    } else if (csMode === 'structural' && archMeta[arch]?.capabilities?.structuralControlNet) {
-      const structuralModel = cs?.structuralModel || ctx.modelConfig?.structuralControlNetModel;
-      if (structuralModel) {
-        // No initImage — pure txt2img so the target model has full style freedom.
-        // The preprocessed hint (depth/softedge/lineart) carries composition only.
-        structuralControlNetParams = {
-          structuralControlNet: {
-            image:        chained,
-            model:        structuralModel,
-            preprocessor: ctx.modelConfig?.structuralControlNetPreprocessor ?? cs?.preprocessor ?? 'depth',
-            strength:     cs?.strength ?? 0.9,
-            endPercent:   cs?.endPercent,
-          },
-        };
-      }
-    }
-    // csMode === 'txt2img': chained image is dropped
-  }
-
-  // Step-level tile ControlNet from references (independent of chaining)
-  const cnTile = stepDef.controlNet?.tile;
-  if (!tileControlNetParams.tileControlNet && cnTile?.enabled && refs.length > 0 && archMeta[arch]?.capabilities?.tileControlNet) {
-    const tileModel = cnTile.model || ctx.modelConfig?.tileControlNetModel;
-    if (tileModel) {
-      // Same reasoning as chain tile mode: tile CN is designed for img2img, not empty latent.
-      if (!initImage) {
-        initImage = refs[0];
-        denoise   = cnTile.denoise ?? 0.65;
-      }
-      tileControlNetParams = {
-        tileControlNet: { image: refs[0], model: tileModel, strength: cnTile.strength ?? 0.5 },
-      };
-    }
-  }
-
-  // Step-level structural ControlNet from references (independent of chaining)
-  const cnStruct = stepDef.controlNet?.structural;
-  if (!structuralControlNetParams.structuralControlNet && cnStruct?.enabled && refs.length > 0 && archMeta[arch]?.capabilities?.structuralControlNet) {
-    const structuralModel = ctx.modelConfig?.structuralControlNetModel;
-    if (structuralModel) {
-      structuralControlNetParams = {
-        structuralControlNet: {
-          image:        refs[0],
-          model:        structuralModel,
-          preprocessor: ctx.modelConfig?.structuralControlNetPreprocessor ?? 'depth',
-          strength:     cnStruct.strength ?? 0.9,
-          endPercent:   cnStruct.endPercent,
-        },
-      };
-    }
-  }
-
-  const cn = stepDef.controlNet;
-  // Pose ControlNet weights come from the generation model's settings; legacy configs may
-  // still carry them on the step.
-  const cnModel = ctx.modelConfig?.controlNetModel ?? cn?.controlNetModel;
-  const controlNetParams = (prepareResult.poseRef && cnModel)
-    ? { controlNet: { image: prepareResult.poseRef, model: cnModel, strength: cn?.strength ?? 1.0 } }
-    : {};
+  const adapterImages = [
+    ...(chained && imageMode(stepDef, true, meta) === 'adapter' ? [chained] : []),
+    ...(stepDef.referenceStrategy?.diffusion?.mode === 'adapter' ? refs : []),
+  ];
+  const adapterParam = meta?.capabilities?.adapter && ADAPTER_PARAM[arch];
+  const controls     = activeControls(prepareResult)
+    .map(({ image, entry, preprocessor, invert, strength, endPercent }) => ({ image, model: entry.filename, preprocessor, invert, strength, endPercent }));
 
   const { workflow } = buildArchWorkflow(ctx.modelConfig, {
     ...prepareResult.params,
-    ...(initImage ? { initImage, denoise } : {}),
-    ...adapterParams,
+    ...(start ? { initImage: start.image, denoise: start.denoise ?? prepareResult.params.denoise ?? 0.6 } : {}),
+    ...(adapterParam && adapterImages.length ? { [adapterParam]: adapterImages } : {}),
     ...(prepareResult.loras?.length ? { loras: prepareResult.loras } : {}),
-    ...controlNetParams,
-    ...tileControlNetParams,
-    ...structuralControlNetParams,
+    ...(controls.length ? { controls } : {}),
   });
   return workflow;
 }
@@ -379,10 +298,16 @@ function pictureUsed(stepDef, ctx) {
   const view  = pictureView(stepDef, ctx.chainedInputRef ? 1 : 0, meta);
   const { source } = resolvePictures(stepDef, meta, ctx.chainedInputRef, ctx.references);
   if (!view || !source) return null;
-  // ControlNet modes drop the picture when the model has no weights for them.
-  const weights = { tile: 'tileControlNetModel', structural: 'structuralControlNetModel' }[view.mode];
-  if (weights && !ctx.modelConfig?.[weights] && !stepDef.chainStrategy?.[`${view.mode}Model`]) return null;
   return { mode: view.mode, source, ...(view.amountLabel ? { amountLabel: view.amountLabel, amount: view.amount } : {}) };
+}
+
+// The ControlNets of this iteration, for the record. `maps`: previews from the run, by node id.
+function controlsUsed(prepareResult, maps = {}) {
+  return activeControls(prepareResult).map((c, n) => {
+    const map = maps[mapPreviewId(n)];
+    return { label: c.entry.label, source: c.source, strength: c.strength,
+      ...(map ? { mapUrl: `/api/image?filename=${encodeURIComponent(map.filename)}&subfolder=${encodeURIComponent(map.subfolder ?? '')}&type=temp` } : {}) };
+  });
 }
 
 // Return the LLM review messages for this iteration.
@@ -397,4 +322,4 @@ function reviewMessages(stepDef, prepareResult, ctx, imageBase64, previousIterat
   );
 }
 
-module.exports = { pictureUsed, label, prepare, prePass, buildComfyWorkflow, reviewMessages };
+module.exports = { pictureUsed, controlsUsed, label, prepare, prePass, buildComfyWorkflow, reviewMessages };

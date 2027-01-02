@@ -49,7 +49,7 @@ In the Models panel, create a new model with:
 - **Text encoder file:** `qwen3.5_9b_w4a8_gptq.safetensors`
 - **VAE:** `flux2-vae_small.safetensors`
 - **Edit LoRA (reference images):** `moss_image_edit_lora_rank_64_bf16.safetensors` — only
-  needed for the **adapter** image-input mode (see Capabilities).
+  needed for the **reference adapter** (see Capabilities).
 - **Skip-layer guidance:** on (default). The negative branch skips DiT layer 22 for the first
   half of sampling — the official setting. Off looks more "realistic" but can collapse detail,
   and SLG can over-saturate anime styles; toggle per model.
@@ -79,7 +79,7 @@ sample again at denoise ≈ 0.6 per 1.5× step (a **hires** upscale step does ex
 
 ### Adapter (reference images) — edit LoRA
 
-Supported, via the official **edit LoRA**. With image-input mode `adapter` (user references or
+Supported, via the official **edit LoRA**. With **Draw from a picture** set to *Reference adapter* (user references or
 the chained image), the builder:
 
 1. chains `moss_image_edit_lora_rank_64_bf16.safetensors` after the step's own LoRAs
@@ -109,9 +109,8 @@ LoRAs trained with ai-toolkit's MOSS-Image Edit Training; the shipped LoRA uses 
 ### ControlNet
 
 Not wired up. ComfyUI core has `MOSSImageControl` (color-region and depth maps for a
-color/depth control adapter loaded as a LoRA) — a candidate for the structural chain mode once
-the adapter weights are generally available. Pose, tile and structural ControlNet are not
-available on this arch.
+color/depth control adapter loaded as a LoRA) — a candidate for
+ControlNet support once the adapter weights are generally available.
 
 ### Layout prompts (bounding boxes)
 
