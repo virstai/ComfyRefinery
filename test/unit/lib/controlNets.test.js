@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
-const { describeControlNet, describeAdapter, controlNetNote, workflowInputs, cleanReferences, controlsView, checkControlChoice, applyControlChoices } = require('../../../src/lib/controlNets');
+const { describeControlNet, describeAdapter, controlNetNote, workflowInputs, planControls, cleanReferences, controlsView, checkControlChoice, applyControlChoices } = require('../../../src/lib/controlNets');
 const { archMeta } = require('../../../src/workflows');
 const { runStep, nodes } = require('../../support/step');
 
@@ -19,7 +19,7 @@ test('files are recognised by name and metadata', () => {
     assert.deepEqual([e.architecture, e.kind, e.preprocessor, e.folder], want, name);
   };
   is('anima-lllite-pose-1',          ['anima', 'pose', 'pose', 'model_patches']);
-  is('anima-lllite-depth-1_29b',     ['anima', 'depth', 'depth', 'model_patches']);
+  is('anima-lllite-depth-1_29b',     ['anima', 'depth', 'depth_anything', 'model_patches']);
   is('anima-lllite-any-test-like-v2',['anima', 'mixed', 'lineart_anime', 'model_patches']);
   is('anima_3dpose_6200',            ['anima', 'pose3d', 'none', 'model_patches']);
   is('anima_regional_4335',          ['anima', 'regions', 'none', 'model_patches']);
@@ -28,7 +28,7 @@ test('files are recognised by name and metadata', () => {
   is('OpenPoseXL2',                  ['sdxl', 'pose', 'pose', 'controlnet']);
   is('controlnet-tile-sdxl-1.0',     ['sdxl', 'tile', 'none', 'controlnet']);
   is('control_v11p_sd15_softedge',   ['sd15', 'softedge', 'softedge', 'controlnet']);
-  is('Z-Image-Turbo-Fun-Controlnet-Union', ['zimage', 'mixed', 'depth', 'model_patches']);
+  is('Z-Image-Turbo-Fun-Controlnet-Union', ['zimage', 'mixed', 'depth_anything', 'model_patches']);
   is('something', ['anima', 'inpaint', 'none', 'model_patches'], { metadata: { 'modelspec.architecture': 'anima-preview/control-net-lllite', 'lllite.cond_in_channels': '4' } });
   is('something', [null, null, null, 'controlnet']);
 });
@@ -154,4 +154,42 @@ test('the run view can change the picture and strength of one ControlNet', () =>
   const changed = applyControlChoices(step, { 0: checkControlChoice({ source: 'previous', strength: '0.4' }, view[0]) });
   assert.deepEqual([changed.controls[0].picture, changed.controls[0].strength], ['previous', 0.4]);
   assert.equal(changed.controls[1], step.controls[1]);
+});
+
+test('depth files get the kind of depth map they were trained on', () => {
+  const pre = (name, opts) => describeControlNet(file(name), opts).preprocessor;
+  assert.equal(pre(LLL + 'depth-1'), 'depth_anything');
+  assert.equal(pre('illustriousXLv0.1_depth_midas_fp16'), 'depth');
+  assert.equal(pre('control_v11f1p_sd15_depth'), 'depth');
+  assert.equal(pre('Z-Image-Turbo-Fun-Controlnet-Union'), 'depth_anything');
+});
+
+test('a pose left to the LLM is skipped with a reason when the LLM writes no prompt', () => {
+  const step = { controls: [{ model: file(LLL + 'pose-1'), picture: 'draft', when: 'auto' }] };
+  const plan = off => planControls(step, { cfg: { promptRefinement: !off }, modelConfig: anima, meta: archMeta.anima })[0].skipped;
+  assert.match(plan(true), /Prompt refinement is off/);
+  assert.equal(plan(false), null);
+});
+
+test('a pose map without a person gives a warning', async t => {
+  const zlib = require('node:zlib');
+  const chunk = (type, data) => { const b = Buffer.concat([Buffer.from(type), data]); const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(b)); return Buffer.concat([len, b, crc]); };
+  const picture = v => Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', Buffer.from([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0])), chunk('IDAT', zlib.deflateSync(Buffer.from([0, v, v, v]))), chunk('IEND', Buffer.alloc(0))]);
+  const { mapWarnings } = require('../../../src/steps/generate');
+  const { mapPreviewId } = require('../../../src/workflows/lib/controls');
+  let body;
+  t.mock.method(globalThis, 'fetch', async () => new Response(body));
+  const prep = { controls: [{ image: {}, preprocessor: 'pose', entry: { label: 'P' } }] };
+  const run = () => mapWarnings(prep, { [mapPreviewId(0)]: { filename: 'm.png' } }, { comfyuiUrl: 'http://x' });
+  body = picture(0);   assert.match((await run())[0], /No person.*skeleton/);
+  body = picture(200); assert.deepEqual(await run(), []);
+});
+
+test('the LLM sees the pictures marked for it', async () => {
+
+  const step = vn => ({ referenceStrategy: { ...(vn == null ? {} : { visionNotes: vn }) } });
+  const { guidanceRefs } = require('../../../src/steps/generate');
+  const refs = [ref('a', { uses: { llm: true } }), ref('b', { uses: { llm: false } }), ref('c')];
+  assert.deepEqual(guidanceRefs(step(), { references: refs }).map(r => r.filename), ['a', 'c']);
+  assert.deepEqual(guidanceRefs(step(false), { references: refs }).map(r => r.filename), ['a']);
 });

@@ -28,7 +28,7 @@ export function emptySlots(inputs, refs) {
 // Uses of a freshly added picture: a general reference, and the first ControlNet still waiting
 // when nothing else in the workflow takes uploads.
 export function defaultUses(inputs, refs) {
-  const uses = { llm: !!inputs.find(i => i.use === 'llm')?.on, start: true, adapter: true, video: true, controls: {} };
+  const uses = { llm: true, start: true, adapter: true, video: true, controls: {} };
   const general = inputs.some(i => ['start', 'adapter', 'video'].includes(i.use) && i.available && i.steps.length);
   const slot    = !general && emptySlots(inputs, refs)[0];
   if (slot) uses.controls[slot.slot] = mapAs(slot);

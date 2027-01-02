@@ -4,10 +4,11 @@ const skills = require('../services/skills');
 const agent  = require('../services/agent');
 const { buildWorkflow: buildArchWorkflow, getDefaults, archMeta } = require('../workflows');
 const { parsePromptResponse, REVIEW_FORMAT } = require('../lib/parsers');
-const { refsFor, fullPicture, resolvePictures, startImage, pictureView, imageMode } = require('../lib/picture');
+const { fullPicture, resolvePictures, startImage, pictureView, imageMode } = require('../lib/picture');
 const { planControls, adapterFields } = require('../lib/controlNets');
 const { mapPreviewId } = require('../workflows/lib/controls');
 const { LOCAL_PREAMBLE } = require('../services/skillRefresher');
+const png = require('../lib/png');
 const pose = require('../services/pose');
 const { catalogForArch, alwaysOnSection, addLoraTool, requestPoseTool, mergeLoras } = require('../lib/loraTools');
 
@@ -109,14 +110,10 @@ function buildReviewMessages(userPrompt, prompt, architecture, previousIteration
   ];
 }
 
-// Uploaded pictures the LLM should see in this step: those marked for it, in the steps that
-// pass references on. A workflow without such a step shows them in every generate step,
-// but only when they were marked on purpose.
-function guidanceRefs(stepDef, ctx) {
-  const refs = ctx.references ?? [];
-  if (stepDef.referenceStrategy?.visionNotes) return refsFor(refs, 'llm');
-  return ctx.noGuidanceStep ? refs.filter(r => r.uses?.llm) : [];
-}
+// Uploaded pictures the LLM should see: the picture itself says so. One without assignments
+// (API clients) is shown unless the step has `visionNotes: false`.
+const showsUnassigned = stepDef => stepDef.referenceStrategy?.visionNotes !== false;
+const guidanceRefs = (stepDef, ctx) => (ctx.references ?? []).filter(r => (r.uses ? r.uses.llm : showsUnassigned(stepDef)));
 
 // What the user wants taken from each picture, as text next to the images.
 function guidanceText(refs, offset) {
@@ -143,7 +140,7 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   // ctx.references  — ComfyUI input refs that must be fetched from ComfyUI first.
   // Both sources are combined; either can be empty.
   const refs   = guidanceRefs(stepDef, ctx);
-  const direct = (stepDef.referenceStrategy?.visionNotes && ctx.imageContext) || [];
+  const direct = (showsUnassigned(stepDef) && ctx.imageContext) || [];
   if (cfg.llmExtras !== false && cfg.promptRefinement !== false && (refs.length > 0 || direct.length > 0)) {
     const fetched = await Promise.all(refs.map(fullPicture).map(async ref => {
       const url = `${cfg.comfyuiUrl}/view?filename=${encodeURIComponent(ref.filename)}&subfolder=${encodeURIComponent(ref.subfolder ?? '')}&type=${encodeURIComponent(ref.type ?? 'input')}`;
@@ -168,7 +165,7 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   const poseState = { wantsPose: false, description: null };
   const warnings  = [];
   if (resolvePictures(stepDef, archMeta[architecture], ctx.chainedInputRef, ctx.references).fellBack) {
-    warnings.push('This step is set to use an uploaded reference, but there is none for it. It used the previous step\'s result.');
+    warnings.push('This step is set to use an uploaded picture, but there is none for it. It used the previous step\'s result.');
   }
   const meta      = archMeta[architecture];
   const extraArgs = adapterFields(stepDef, cfg, architecture);
@@ -310,6 +307,22 @@ function controlsUsed(prepareResult, maps = {}) {
   });
 }
 
+// Pose maps with nobody in them: the ControlNet had nothing to follow.
+async function mapWarnings(prepareResult, maps, cfg) {
+  const out = [];
+  for (const [n, c] of activeControls(prepareResult).entries()) {
+    const map = maps[mapPreviewId(n)];
+    if (c.preprocessor !== 'pose' || !map) continue;
+    try {
+      const r = await fetch(`${cfg.comfyuiUrl}/view?filename=${encodeURIComponent(map.filename)}&subfolder=${encodeURIComponent(map.subfolder ?? '')}&type=temp`);
+      if (r.ok && png.isBlank(Buffer.from(await r.arrayBuffer()))) {
+        out.push(`No person was found in the picture for ControlNet "${c.entry.label}", so it had no pose to follow. If the picture already is a pose skeleton, mark it as one.`);
+      }
+    } catch { /* only a check */ }
+  }
+  return out;
+}
+
 // Return the LLM review messages for this iteration.
 function reviewMessages(stepDef, prepareResult, ctx, imageBase64, previousIterations) {
   const { userPrompt, modelConfig, skillId, cfg } = ctx;
@@ -322,4 +335,4 @@ function reviewMessages(stepDef, prepareResult, ctx, imageBase64, previousIterat
   );
 }
 
-module.exports = { pictureUsed, controlsUsed, label, prepare, prePass, buildComfyWorkflow, reviewMessages };
+module.exports = { pictureUsed, controlsUsed, mapWarnings, guidanceRefs, label, prepare, prePass, buildComfyWorkflow, reviewMessages };

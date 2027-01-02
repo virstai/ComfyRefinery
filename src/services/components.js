@@ -51,6 +51,12 @@ async function scanType(type) {
   const sure = new Set(folders.filter((_, i) => lists[i]?.length).map(([folder]) => folder));
   const registry = { ...(config.load()[type] ?? {}), ...fresh };
   let changed = Object.keys(fresh).length > 0;
+  // Entries from before Depth Anything V2 was offered all had MiDaS. Ones the user edited stay.
+  for (const [name, e] of Object.entries(registry)) {
+    if (type !== 'controlNets' || !e.autoDetected || e.preprocessor !== 'depth') continue;
+    const { preprocessor } = describe(name, { folder: e.folder, architecture: e.architecture });
+    if (preprocessor === 'depth_anything') { registry[name] = { ...e, preprocessor }; changed = true; }
+  }
   for (const [name, e] of Object.entries(registry)) {
     if (!found.has(name)) {
       if (sure.has(e.folder)) { delete registry[name]; changed = true; }

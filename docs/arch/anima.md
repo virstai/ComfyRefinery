@@ -52,7 +52,7 @@ drawn and in which style. Anima uses a small kind of ControlNet called LLLite.
 2. Open **Components → ControlNets** and press **Rescan**. Each file is listed with what it follows. This is only
    needed once per new file.
 3. Open **Workflows** → your workflow → the generate step → **ControlNets** and press **+ Add ControlNet**. Pick
-   the file, leave **Picture it follows** on *Uploaded in the prompt bar*, and save. Click **Use** so the workflow is
+   the file, leave **Picture it follows** on *Uploaded picture*, and save. Click **Use** so the workflow is
    the active one.
 4. On **Generate**, a box for the picture now waits next to the prompt, for example **Lines**. Add your picture
    there, write the prompt and start.
@@ -75,6 +75,7 @@ model keeps the ControlNets. You only pick another file when the new model needs
   **Turn the picture into** chooses between them; the default is anime line art.
 - **The files ending in `-1` were made for Anima Preview 3**, a test version from before Base 1.0. They still work on
   Base 1.0 with somewhat reduced quality. Depth and pose have no newer version yet.
+- **Depth maps** are made with Depth Anything V2, which the depth weights were trained on.
 - **Inpainting weights** need a mask, which ComfyRefinery does not provide.
 
 **Anima 2.9B needs its own weights.** Everything above is for Anima Base and fine-tunes of it. On 2.9B these files
@@ -85,9 +86,9 @@ names and warns you. If you have weights made for 2.9B that are not recognised, 
 
 | Setting | What it does |
 |---|---|
-| **Picture it follows** | *Uploaded in the prompt bar*, *The previous step's result* (later steps), *This step's start image* (img2img), *Always the same picture* (saved in the workflow), or *A pose drawn from the prompt* (see [Pose](#pose)) |
+| **Picture it follows** | *Uploaded picture*, *Previous step's result* (later steps), *This step's start image* (img2img), *Picture saved in the workflow*, or *No picture: pose from the prompt* (see [Pose](#pose)) |
 | **Strength** | how firmly the picture is followed, 0.9 by default. Lower it if the result copies too much |
-| **End at** | the part of the steps the ControlNet is active for, 1 by default. At 0.65 it lets go after 65% of the steps, which leaves more freedom in the details |
+| **End at** (under **More**) | the part of the steps the ControlNet is active for, 1 by default. At 0.65 it lets go after 65% of the steps, which leaves more freedom in the details |
 
 Defaults per file can be changed on the **Components** page. In the run view you can change the picture, the strength
 or switch a ControlNet off for one session. A step can use several ControlNets at once.
@@ -100,8 +101,8 @@ There are three ways to control a pose, from strongest to weakest:
 2. **A picture with the pose you want.** `any-test-like-v2` also copies its outlines. `anima-lllite-pose-1` copies
    only the stance. A ready-made pose skeleton (the coloured stick figure on black) works too: tick *This is already a
    pose skeleton* under the picture.
-3. **No picture at all.** Add `anima-lllite-pose-1` and set **Picture it follows** to *A pose drawn from the
-   prompt*. ComfyRefinery first renders a quick draft from your prompt, reads the pose from it, and the real image
+3. **No picture at all.** Add `anima-lllite-pose-1` and set **Picture it follows** to *No picture: pose
+   from the prompt*. ComfyRefinery first renders a quick draft from your prompt, reads the pose from it, and the real image
    follows that pose. **When** decides if this happens for every image or only when the LLM asks for it. If no person
    is found in the draft, the step stops with an error.
 
@@ -134,6 +135,8 @@ knight on the left, a fox on the right". The weights carry Anima Base's non-comm
 |---|---|
 | the picture is ignored | the image shows a warning when a ControlNet had no picture or the weights are for another model size. Click the picture in the prompt bar to see what it is used for, and check that the workflow is the active one |
 | the layout is wrong or messy | open the image and look at the map under **ControlNets**. If it is empty or wrong, try another **Turn the picture into**. If you uploaded a finished map, click it in the prompt bar and tick *This is already …, use it as it is* |
+| the ControlNet has little effect | the step also starts from a picture (img2img): raise **Denoise**, or set **Draw from a picture** to *None*. The `-1` pose file is weak by itself |
+| a warning says no person was found | the pose could not be read from the picture. If it already is a pose skeleton, tick *This is already a pose skeleton* |
 | the result copies too much | lower **Strength** or **End at** |
 | a file is missing from the list | it is in `models/model_patches/`; press **Rescan** on the Components page |
 | a file is not recognised | set **What it follows** on the Components page |

@@ -18,7 +18,7 @@ const PROBE_IMAGE = { filename: 'x.png', subfolder: '' };
 const PACKS = [
   {
     id: 'controlnet_aux', label: 'comfyui_controlnet_aux', url: 'https://github.com/Fannovel16/comfyui_controlnet_aux',
-    nodes: ['DWPreprocessor', 'MiDaS-DepthMapPreprocessor', 'HEDPreprocessor', 'LineArtPreprocessor', 'AnimeLineArtPreprocessor', 'CannyEdgePreprocessor', 'ScribblePreprocessor'],
+    nodes: ['DWPreprocessor', 'DepthAnythingV2Preprocessor', 'MiDaS-DepthMapPreprocessor', 'HEDPreprocessor', 'LineArtPreprocessor', 'AnimeLineArtPreprocessor', 'CannyEdgePreprocessor', 'ScribblePreprocessor'],
     features: [
       { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'ControlNet pose drafts (DWPose skeleton extraction)' },
       { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'Turning photos and drawings into ControlNet maps (pose / depth / soft edge / line art / scribble / canny)' },

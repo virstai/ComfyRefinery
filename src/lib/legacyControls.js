@@ -11,6 +11,7 @@ const MODEL_FIELDS = ['controlNetModel', 'tileControlNetModel', 'structuralContr
 const OLD_MODES    = ['tile', 'structural'];
 const KIND_OF      = { lineart_realistic: 'lineart', lineart_anime: 'lineart', none: null };
 
+const isDepth   = p => p === 'depth' || p === 'depth_anything';
 const oldStep   = s => s.type === 'generate' && (!!s.controlNet || OLD_MODES.includes(s.chainStrategy?.mode));
 const isLegacy  = cfg => Object.values(cfg.models ?? {}).some(m => MODEL_FIELDS.some(f => f in m))
   || Object.values(cfg.workflows ?? {}).some(w => (w.steps ?? []).some(oldStep));
@@ -26,7 +27,8 @@ function convertConfig(cfg, archMeta) {
     if (controlNets[filename]) return;
     const entry = describeControlNet(filename, { architecture: arch });
     entry.kind ??= role === 'structural' ? (preprocessor in KIND_OF ? KIND_OF[preprocessor] : preprocessor ?? 'depth') : role;
-    if (role === 'structural') entry.preprocessor = preprocessor ?? 'depth';
+    // 'depth' was the only depth choice; keep the better one for the file when there is one.
+    if (role === 'structural' && !(isDepth(preprocessor ?? 'depth') && isDepth(entry.preprocessor))) entry.preprocessor = preprocessor ?? 'depth';
     entry.preprocessor ??= role === 'pose' ? 'pose' : 'none';
     controlNets[filename] = entry;
   };
@@ -88,7 +90,7 @@ function convertStep(step, index, model, { archMeta, controlNets, adapters, know
     if (!file && role !== 'pose') return false; // the picture was ignored without weights
     const entry = file ? entryFor({ controlNets }, file, arch) : null;
     const pre   = role === 'structural' ? model?.structuralControlNetPreprocessor ?? chain?.preprocessor ?? entry.preprocessor : null;
-    controls.push({ model: file ?? '', ...control, ...(pre && pre !== entry.preprocessor ? { preprocessor: pre } : {}) });
+    controls.push({ model: file ?? '', ...control, ...(pre && pre !== entry.preprocessor && !(isDepth(pre) && isDepth(entry.preprocessor)) ? { preprocessor: pre } : {}) });
     return true;
   };
   const structuralEnd = folderFor(arch) === 'controlnet' ? 0.65 : 1;

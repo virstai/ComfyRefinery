@@ -46,7 +46,7 @@ Klein) makes the composition, and SDXL draws it in its own style.
 2. Open **Components → ControlNets** and press **Rescan**. Each file is listed with what it follows; set
    **What it follows** yourself if a file is not recognised.
 3. In the workflow's generate step, press **+ Add ControlNet**, pick the file, and choose the **Picture it follows**.
-4. With *Uploaded in the prompt bar*, a box for the picture appears next to the prompt on the **Generate** page.
+4. With *Uploaded picture*, a box for the picture appears next to the prompt on the **Generate** page.
 
 Photos and drawings are turned into the right map for you. If your picture already is a depth map or pose skeleton,
 click it in the prompt bar and tick *This is already a pose skeleton* (or depth map, line art). A step can use several ControlNets at once.
@@ -67,6 +67,9 @@ causes colour drift.
 
 ### Settings
 
+Depth maps are made with Depth Anything V2, or with MiDaS for files that have `midas` in their name, because a ControlNet
+works best with the kind of map it was trained on. Change it per file on the Components page.
+
 Start with depth at **Strength** 0.9 and **End at** 0.65, the defaults. End at 0.65 stops the control after 65% of the
 steps; lower values improve eyes and fine detail and follow the layout less. Lower the strength if the style is held
 back.
@@ -75,7 +78,8 @@ For files that read several kinds of map, **Turn the picture into** chooses how 
 
 | Choice | Node | Best for |
 |---|---|---|
-| Depth (MiDaS) | `MiDaS-DepthMapPreprocessor` | spatial layout, lighting feel |
+| Depth (Depth Anything V2) | `DepthAnythingV2Preprocessor` | spatial layout, lighting feel |
+| Depth (MiDaS, older) | `MiDaS-DepthMapPreprocessor` | files trained on MiDaS maps, such as `…depth_midas…` |
 | Soft edges (HED) | `HEDPreprocessor` | shape outlines with more style freedom |
 | Line art, anime | `AnimeLineArtPreprocessor` | exact anime contours; also carries over the art style |
 | Line art, realistic | `LineArtPreprocessor` (coarse off) | photos |
@@ -84,7 +88,7 @@ For files that read several kinds of map, **Turn the picture into** chooses how 
 
 ### Pose without a picture
 
-Add a pose file and set **Picture it follows** to *A pose drawn from the prompt*. A quick draft is rendered from your
+Add a pose file and set **Picture it follows** to *No picture: pose from the prompt*. A quick draft is rendered from your
 prompt, its pose is read, and the real image follows that pose. **When** decides if this happens for every image or
 only when the LLM asks for it. If no person is found in the draft, the step stops with an error.
 

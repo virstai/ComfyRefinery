@@ -65,8 +65,8 @@
         <span class="hint"> — LLM improves each model's skill from accepted and rejected images. Off: the built-in default is always used</span>
       </label>
       <label class="checkbox-label">
-        <input type="checkbox" v-model="form.llmExtras"> Vision guidance &amp; LoRA selection
-        <span class="hint"> — LLM reads reference images and selects LoRAs via tool calling</span>
+        <input type="checkbox" v-model="form.llmExtras" :disabled="!form.promptRefinement"> LLM guidance &amp; LoRA selection
+        <span class="hint"> — while writing the prompt, the LLM looks at your pictures and can pick LoRAs. Needs Prompt refinement</span>
       </label>
     </div>
 

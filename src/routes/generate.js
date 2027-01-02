@@ -181,6 +181,10 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
       const imageUrl = `/api/image?filename=${encodeURIComponent(image.filename)}&subfolder=${encodeURIComponent(image.subfolder ?? '')}&type=${encodeURIComponent(image.type ?? 'output')}`;
       console.log(`[${tag}] step ${stepIndex} iter ${iterNum}: image ready — ${image.filename}`);
       emit(res, 'image', { step: stepIndex, iteration: iterNum, url: imageUrl });
+      for (const message of await stepType.mapWarnings?.(prepResult, maps, cfg) ?? []) {
+        (prepResult.warnings ??= []).push(message);
+        emit(res, 'warning', { step: stepIndex, iteration: iterNum, message });
+      }
 
       const imgFetchUrl = `${cfg.comfyuiUrl}/view?filename=${encodeURIComponent(image.filename)}&subfolder=${encodeURIComponent(image.subfolder ?? '')}&type=${encodeURIComponent(image.type ?? 'output')}`;
 
@@ -428,8 +432,7 @@ async function runPipeline(session, pipelineDef, cfg, res, imageContext = [], op
   const startStep = opts.startStep ?? 0;
   const endStep   = opts.endStep ?? pipelineDef.length - 1;
   const abortController = new AbortController();
-  const ctx = { userPrompt: session.prompt, references: session.references ?? [], imageContext, cfg, signal: abortController.signal,
-    noGuidanceStep: !pipelineDef.some(s => s.type === 'generate' && s.referenceStrategy?.visionNotes) };
+  const ctx = { userPrompt: session.prompt, references: session.references ?? [], imageContext, cfg, signal: abortController.signal };
   // Partial re-run: chain from the kept output of the step before startStep
   if (opts.initialInputImage) ctx.inputImage = opts.initialInputImage;
 

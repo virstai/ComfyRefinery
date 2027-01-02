@@ -54,7 +54,7 @@ it, keyed by filename and picked in workflow steps.
   "clipVisionModel": "sigclip_vision_patch14_384.safetensors", "weight": null, "autoDetected": true } }
 ```
 `src/services/components.js` scans ComfyUI's lists and describes new files with `describeControlNet` / `describeAdapter`
-(name + metadata). Entries the user edited (`autoDetected: false`) are kept. Configs from before this (weights on the
+(name + metadata). Depth files get `depth_anything` (Depth Anything V2) or `depth` (MiDaS) after what they were trained on; keep that when adding files. Entries the user edited (`autoDetected: false`) are kept. Configs from before this (weights on the
 model, `controlNet` / tile / structural modes on the step) are converted by `src/lib/legacyControls.js` when loaded; the
 first save keeps the old file as `data/config.before-components.json`.
 
@@ -82,7 +82,6 @@ reference strategy, ordered steps, per-step review. **Active-selected entity.**
                   "sampler": "dpmpp_2m", "scheduler": "karras", "negativePrompt": "...",
                   "refinerSwitchAt": 0.8 },
       "referenceStrategy": {
-        "visionNotes": true,
         "diffusion": { "mode": "init-image", "denoise": 0.6 }
       },
       "loras":    [{ "name": "anima_turbo.safetensors", "weight": 1.0 }],
@@ -108,7 +107,7 @@ Cross-model style transfer example (Flux 2 Klein composition → Illustrious SDX
     {
       "type": "generate", "modelId": "flux-2-klein",
       "params": { "width": 1024, "height": 1024, "steps": 28 },
-      "referenceStrategy": { "visionNotes": false, "diffusion": { "mode": "txt2img" } },
+      "referenceStrategy": { "diffusion": { "mode": "txt2img" } },
       "review": { "maxIterations": 3, "humanReview": false }
     },
     {
@@ -117,7 +116,7 @@ Cross-model style transfer example (Flux 2 Klein composition → Illustrious SDX
       "chainStrategy": { "mode": "txt2img" },
       "controls": [{ "model": "illustriousXLv0.1_depth_midas_fp16.safetensors", "picture": "previous", "strength": 0.9 }],
       // referenceStrategy still applies to user-uploaded refs independently
-      "referenceStrategy": { "visionNotes": false, "diffusion": { "mode": "txt2img" } },
+      "referenceStrategy": { "diffusion": { "mode": "txt2img" } },
       "params": { "width": 1024, "height": 1024, "steps": 30, "cfgScale": 7 },
       "review": { "maxIterations": 3, "humanReview": true }
     }
@@ -149,13 +148,13 @@ Generate step LoRA / ControlNet fields:
 - `{ mode: "adapter" }` — chained image via IPAdapter/Redux/ReferenceLatent (same routing as refs)
 
 `referenceStrategy.diffusion` — `{ mode, denoise? }` — how to use user-uploaded refs:
-- `mode: "txt2img"` — ignore refs for diffusion (still used for vision notes)
+- `mode: "txt2img"` — ignore refs for diffusion (still used for LLM guidance)
 - `mode: "init-image"` — refs[0] as init image at `denoise`
 - `mode: "adapter"` — IPAdapter (sd15/sdxl), Redux (flux), native ReferenceLatent (flux2), or a reference LoRA (krea2, mossimage)
 
 `pictureSource` (steps after the first) — `"previous"` (default: the chain feeds the step, refs are not drawn from), `"reference"` (refs[0] takes the chained image's place, so `chainStrategy` applies to it; no refs → previous + warning) or `"both"` (adapter only, its default; not on archs with `singleAdapterImage`). All rules live in `src/lib/picture.js`; `ui/src/picture.js` and `pictureOptions/pictureSource` in WorkflowEditor mirror them. A hand-written step whose references use another mode than the chain keeps both as separate inputs.
 
-The WorkflowEditor exposes both strategies as one **Draw from a picture** dropdown plus **Picture to use**. References are filtered by `uses` first (`refsFor`); what a workflow can take is `workflowInputs` (`GET /workflows/:id/inputs`), mirrored in `ui/src/pictures.js`. In the run view the choice and its denoise/strength can be changed per session: `PUT /sessions/:id/steps/:index/picture` stores `session.steps[i].picture = { source?, amount?, controls?: { [index]: { source?, strength? } } }`, `sessionPipeline` lays it over the workflow step, `step` events and `GET /sessions/:id` (`pictureView`) carry what the UI shows, and each iteration records `pictureUsed`.
+The WorkflowEditor exposes both strategies as one **Draw from a picture** dropdown plus **Picture to use**. References are filtered by `uses` first (`refsFor`); LLM guidance is set on the picture only, and `referenceStrategy.visionNotes: false` keeps references without `uses` and A1111 `init_images` from the LLM (API only, the editor does not write it); what a workflow can take is `workflowInputs` (`GET /workflows/:id/inputs`), mirrored in `ui/src/pictures.js`. In the run view the choice and its denoise/strength can be changed per session: `PUT /sessions/:id/steps/:index/picture` stores `session.steps[i].picture = { source?, amount?, controls?: { [index]: { source?, strength? } } }`, `sessionPipeline` lays it over the workflow step, `step` events and `GET /sessions/:id` (`pictureView`) carry what the UI shows, and each iteration records `pictureUsed`.
 
 Back-compat: old `{ none, one, many }` format is read transparently.
 
@@ -484,7 +483,7 @@ src/
   workflows/
     index.js          — buildWorkflow(modelConfig, params) + getDefaults(arch, modelConfig?) + archMeta (incl. per-arch capabilities) + archVariants. A builder may export `variants: [{ match, defaults }]`: `match` is a case-insensitive regex on the UNet/checkpoint file name, first hit overrides `defaults` (turbo step counts, 5B sizes, …). Sent to the UI with the architectures, so keep it plain data
     lib/loraChain.js    — shared LoraLoader chain helper used by all image arch builders; applyModelOnlyLoraChain (LoraLoaderModelOnly) for DiT-only-trained LoRAs (krea2, mossimage, ltxvideo, minimaxh3)
-    lib/preprocessors.js — PREPROCESSORS + buildPreprocessorNode(type, imageRef, resolution) → ComfyUI node; maps depth/softedge/lineart_realistic/lineart_anime/canny/scribble/pose to comfyui_controlnet_aux node classes
+    lib/preprocessors.js — PREPROCESSORS + buildPreprocessorNode(type, imageRef, resolution) → ComfyUI node; maps depth_anything/depth/softedge/lineart_realistic/lineart_anime/canny/scribble/pose to comfyui_controlnet_aux node classes
     lib/controls.js     — adds a step's ControlNets to a graph: applyConditioningControls (sd15, sdxl), applyModelPatchControls (anima, zimage)
     lib/devicePlacement.js — applyDevicePlacement(workflow, modelConfig): swaps loaders for ComfyUI-MultiGPU twins per model.devices; normalizeDevices, usesMultiGpuNodes
     sd15.js           — SD1.5; supports initImage, ipAdapterImages, controls

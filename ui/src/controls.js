@@ -1,15 +1,15 @@
 // ControlNet and adapter choices in a workflow step; same rules as src/lib/controlNets.js.
 export const CONTROL_SOURCES = {
-  upload:   'Uploaded in the prompt bar',
-  previous: "The previous step's result",
+  upload:   'Uploaded picture',
+  previous: "Previous step's result",
   start:    "This step's start image",
-  saved:    'Always the same picture',
-  draft:    'A pose drawn from the prompt',
+  saved:    'Picture saved in the workflow',
+  draft:    'No picture: pose from the prompt',
   off:      'Off for this session',
 };
 
 const PREPROCESSOR_LABELS = {
-  depth: 'Depth (MiDaS)', softedge: 'Soft edges (HED)', lineart_realistic: 'Line art, realistic', lineart_anime: 'Line art, anime',
+  depth_anything: 'Depth (Depth Anything V2)', depth: 'Depth (MiDaS, older)', softedge: 'Soft edges (HED)', lineart_realistic: 'Line art, realistic', lineart_anime: 'Line art, anime',
   canny: 'Canny edges', scribble: 'Scribble', pose: 'Pose (DWPose)', none: 'Nothing (used as it is)',
 };
 export const preprocessorLabel = p => PREPROCESSOR_LABELS[p] ?? p;
@@ -49,3 +49,9 @@ export const controlToDef = c => ({
   ...(KEEP_NUMBER(c.strength)   && { strength:   Number(c.strength) }),
   ...(KEEP_NUMBER(c.endPercent) && { endPercent: Number(c.endPercent) }),
 });
+
+// The box in the prompt bar a ControlNet takes its upload from; same as slotOf in src/lib/controlNets.js.
+const PREPROCESSOR_SLOT = { pose: 'pose', depth: 'depth', depth_anything: 'depth' };
+export const slotOf = (c, entry, kinds) => kinds[entry?.kind]?.slot ?? PREPROCESSOR_SLOT[c.preprocessor || entry?.preprocessor]
+  ?? ((c.preprocessor || entry?.preprocessor || 'none') === 'none' ? 'map' : 'lines');
+export const isLineKind = (kind, preprocessor) => !['pose', 'depth', 'tile', 'pose3d', 'regions', 'inpaint'].includes(kind) && !PREPROCESSOR_SLOT[preprocessor];

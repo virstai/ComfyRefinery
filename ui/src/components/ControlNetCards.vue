@@ -1,8 +1,9 @@
 <template>
   <div class="review-block">
     <strong>ControlNets</strong>
-    <span class="hint"> — hold a pose, depth or lines from a picture while the prompt decides the rest</span>
+    <span class="hint"> — copy a pose, depth or outlines from a picture; the prompt decides the look</span>
 
+    <p v-if="startImage && controls.some(c => c.model && !['start', 'off'].includes(c.picture))" class="hint control-warn">This step also starts from a picture (img2img), which already fixes most of the layout. If a ControlNet has little effect, raise Denoise or set <strong>Draw from a picture</strong> to None.</p>
     <div v-for="(c, i) in controls" :key="i" class="control-card">
       <div class="row">
         <label style="flex:2">ControlNet
@@ -32,7 +33,7 @@
         <label v-if="c.picture === 'draft'">When
           <select v-model="c.when">
             <option value="always">Every image</option>
-            <option value="auto">When the LLM asks for it</option>
+            <option v-if="llm || c.when === 'auto'" value="auto">When the LLM asks for it</option>
           </select>
         </label>
         <label v-if="convertible(c)">Turn the picture into
@@ -44,10 +45,13 @@
         <label>Strength
           <input type="number" v-model.number="c.strength" min="0" max="2" step="0.05" :placeholder="entry(c)?.strength ?? 0.9">
         </label>
-        <label>End at (0–1)
+      </div>
+      <details class="control-more" :open="c.endPercent !== ''">
+        <summary class="hint">More</summary>
+        <label>End at (0–1) <span class="hint">1 follows the picture to the last step. Lower lets go earlier, for freer details</span>
           <input type="number" v-model.number="c.endPercent" min="0.1" max="1" step="0.05" :placeholder="entry(c)?.endPercent ?? 1">
         </label>
-      </div>
+      </details>
 
       <p v-if="problem(c)" class="hint control-warn">
         {{ problem(c) }}
@@ -67,13 +71,14 @@
 import { computed, ref } from 'vue';
 import { componentState } from '../stores/config.js';
 import { pictureUrl, uploadPictures, readyMadeLabel } from '../pictures.js';
-import { CONTROL_SOURCES, preprocessorLabel, fitsArch, sizeProblem, sameKindFor, readsPose, controlFromDef } from '../controls.js';
+import { CONTROL_SOURCES, preprocessorLabel, fitsArch, sizeProblem, sameKindFor, readsPose, slotOf as slotFor, controlFromDef } from '../controls.js';
 
 const props = defineProps({
   controls:   { type: Array,   required: true }, // edited in place
   model:      { type: Object,  default: null },
   later:      { type: Boolean, default: false },
   startImage: { type: Boolean, default: false },
+  llm:        { type: Boolean, default: true }, // the LLM writes the prompt
 });
 
 const arch      = computed(() => props.model?.architecture);
@@ -106,12 +111,14 @@ function problem(c) {
   if (!e) return 'ComfyUI does not have this file any more.';
   if (!fits(c)) return 'This file does not work with this step\'s model.';
   if (c.picture === 'draft' && !readsPose(e)) return 'This file cannot read a pose. Choose another picture for it.';
+  if (c.picture === 'draft' && c.when === 'auto' && !props.llm) return 'Prompt refinement is off in Settings, so the LLM cannot ask for a pose. Choose "Every image".';
   if (c.picture === 'previous' && !props.later) return 'The first step has no previous result. Choose another picture.';
   if (c.picture === 'start' && !props.startImage) return 'This step does not start from an image. Set Image inputs to img2img, or choose another picture.';
   return sizeProblem(e, props.model) ?? (e.kind ? null : 'It is not known what this file follows. Set its kind on the Components page.');
 }
 
-const slotOf = c => kindOf(c)?.slot ?? { pose: 'pose', depth: 'depth' }[c.preprocessor || entry(c)?.preprocessor] ?? 'lines';
+const slotOf = c => slotFor(c, entry(c), componentState.kinds);
+const shared = c => props.controls.filter(o => o.model && o.picture === 'upload' && slotOf(o) === slotOf(c)).length > 1;
 
 function explain(c) {
   const kind = kindOf(c);
@@ -121,14 +128,14 @@ function explain(c) {
     return 'You need no picture: a quick draft is drawn from the prompt, its pose is read, and the real image follows that pose. If no person is found in the draft, the step stops with an error.';
   }
   const where = {
-    upload:   `Add the picture next to the prompt, in the box "${slot}". Without one this ControlNet is skipped.`,
+    upload:   `Add the picture next to the prompt, in the box "${slot}". Without one this ControlNet is skipped.${shared(c) ? ' All ControlNets of this step that use that box follow the same picture; save one in the workflow to give it its own.' : ''}`,
     previous: "Follows the result of the step before.",
     start:    'Follows the same picture the image starts from, which keeps its details.',
     saved:    'Uses this picture for every image.',
   }[c.picture];
   const how = kind?.mapOnly ? ' It only reads ready-made maps, not photos.'
     : pre === 'none' ? '' : ` A photo or drawing is turned into a map for you (${preprocessorLabel(pre)}). Finished maps${slotOf(c) === 'pose' ? ', such as pose skeletons,' : ''} work too.`;
-  return where + how;
+  return `${where}${how} Strength is how firmly it is followed.`;
 }
 
 function onFile(c) {
@@ -160,6 +167,9 @@ async function onPicked(e) {
 .control-saved { align-items: center; margin-bottom: 10px; }
 .control-saved > * { flex: 0 0 auto; }
 .control-saved img { width: 64px; height: 64px; object-fit: cover; border-radius: 4px; min-width: 0; }
+.control-more { margin: -4px 0 8px; }
+.control-more summary { cursor: pointer; margin: 0; }
+.control-more label { margin: 6px 0 0; }
 .control-warn { color: var(--warning, #d97706); }
 .control-warn button { margin-left: 6px; }
 </style>

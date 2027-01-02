@@ -68,8 +68,7 @@ Base need different files:
 2. Open **Components → ControlNets** and press **Rescan**.
 3. In the workflow's generate step, press **+ Add ControlNet** and pick the file. **Turn the picture into** chooses
    what to copy: depth (the default), pose, soft edges, canny or scribble.
-4. Choose the **Picture it follows**: one you upload in the prompt bar, the previous step's result, or *A pose drawn
-   from the prompt*, which needs no picture.
+4. Choose the **Picture it follows**: one you upload in the prompt bar, the previous step's result, or *No picture: pose from the prompt*, which needs no picture.
 
 To follow two kinds at once, for example pose and depth, add the same file twice with different settings.
 

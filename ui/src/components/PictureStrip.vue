@@ -21,11 +21,13 @@
         <span>+</span><span class="picture-caption">{{ s.label }}</span>
       </div>
 
-      <div v-if="offered.length" class="picture picture-add" :title="uploading ? 'Uploading…' : 'Add reference pictures'" @click="!uploading && browse(null)">
+      <div v-if="offered.length" class="picture picture-add" :title="uploading ? 'Uploading…' : 'Add a picture'" @click="!uploading && browse(null)">
         <span>{{ uploading ? '…' : '+' }}</span><span class="picture-caption">picture</span>
       </div>
       <input ref="fileInput" type="file" multiple accept="image/*" style="display:none" @change="onFiles">
     </div>
+
+    <p v-if="waiting.length" class="hint picture-note">No picture yet for {{ waiting.map(s => s.label).join(', ') }}: {{ waiting.length > 1 ? 'those ControlNets are' : 'that ControlNet is' }} skipped without one.</p>
 
     <!-- What one picture is used for -->
     <div v-if="picture" class="picture-settings">
@@ -115,7 +117,9 @@ const asIs = inp => inp.use === 'control' && !inp.mapOnly && readyMadeLabel(inp.
 
 const steps = inp => `step ${inp.steps.join(', ')}`;
 function hintFor(inp) {
-  if (inp.use === 'llm') return inp.on ? 'The LLM sees it when writing the prompt. It is not drawn from.' : 'The LLM sees it in every generate step. It is not drawn from.';
+  if (inp.use === 'llm') return 'The LLM sees it while writing the prompt. This alone does not draw from it.';
+  if (inp.use === 'start') return `The image is drawn over it (${steps(inp)})`;
+  if (inp.use === 'adapter') return `Copies its style or subject (${steps(inp)})`;
   if (inp.use === 'control') return `${inp.names.join(', ')}, ${steps(inp)}${inp.mapOnly ? '. Needs a ready-made map.' : ''}`;
   return `Used in ${steps(inp)}`;
 }
@@ -171,6 +175,7 @@ defineExpose({ add, uploading });
 }
 .picture:hover .picture-remove, .picture.open .picture-remove { opacity: 1; }
 
+.picture-note { margin: 6px 0 0; }
 .picture-settings { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface2); max-height: 45vh; overflow: auto; }
 .picture-settings-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; }
 .picture-use { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 5px 0; border-top: 1px solid var(--border); }

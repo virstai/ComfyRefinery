@@ -171,7 +171,7 @@ a description — the LLM uses these to decide when a LoRA helps.
 In a workflow generate step you can then pin **always-on LoRAs** (e.g. turbo LoRAs —
 remember to set the step's Steps/CFG to the LoRA's recommended values) and/or enable
 **LLM may add LoRAs**, which lets the prompt-builder agent apply catalog LoRAs per
-prompt. LLM LoRA selection requires the **Vision guidance & LoRA selection** LLM feature
+prompt. LLM LoRA selection requires the **LLM guidance & LoRA selection** LLM feature
 to be enabled.
 
 LoRAs are supported on every image architecture (SD 1.5, SDXL, SD3, Flux, Flux 2,
@@ -191,15 +191,16 @@ what is drawn and in which style. Supported on **SD 1.5**, **SDXL**, **Anima** a
 
 | Picture it follows | What happens |
 |---|---|
-| **Uploaded in the prompt bar** (default) | A box named after the ControlNet waits next to the prompt, e.g. **Pose** or **Depth**. Without a picture the ControlNet is skipped and the image shows a warning |
-| **The previous step's result** | Keeps the layout of the step before, for example to redraw it with another model in another style |
+| **Uploaded picture** (default) | A box named after the ControlNet waits next to the prompt, e.g. **Pose** or **Depth**. Without a picture the ControlNet is skipped and the image shows a warning |
+| **Previous step's result** | Keeps the layout of the step before, for example to redraw it with another model in another style |
 | **This step's start image** | Follows the picture an img2img step starts from. This is what tile ControlNets need |
-| **Always the same picture** | One picture saved in the workflow |
-| **A pose drawn from the prompt** | No picture needed: a quick draft is rendered from the prompt, its pose is read, and the real image follows it. For every image, or only when the LLM asks for it. If no person is found in the draft, the step stops with an error |
+| **Picture saved in the workflow** | The same picture every time, without uploading it again |
+| **No picture: pose from the prompt** | No picture needed: a quick draft is rendered from the prompt, its pose is read, and the real image follows it. For every image, or only when the LLM asks for it. If no person is found in the draft, the step stops with an error |
 
 Photos and drawings are turned into the map the ControlNet reads, which needs `comfyui_controlnet_aux`. Maps you
 made yourself are used as they are. **Strength** sets how firmly the picture is followed, and **End at** the part of
-the steps it is active for. Open an image to see the maps it followed.
+the steps it is active for. In a step that also starts from a picture (img2img), that picture already fixes most of
+the layout, so a ControlNet changes less. Open an image to see the maps it followed.
 
 ### Optional — Drawing from a picture
 
@@ -214,12 +215,9 @@ Steps after the first also have **Picture to use**:
 
 | Picture to use | What the step builds on |
 |---|---|
-| **Previous step's result** (default) | The chain: each step feeds the next. Uploaded references are not used to draw here |
-| **Uploaded reference** | Your reference again, skipping the previous result. Without an upload, the previous result is used and the image shows a warning |
-| **Both** (reference adapter only, its default) | The previous result and your references together. Not on Anima, whose adapter reads one picture |
-
-**Show uploaded pictures to the LLM for guidance** lets the LLM see your references while it writes the prompt. It
-requires the Vision guidance & LoRA selection feature.
+| **Previous step's result** (default) | The chain: each step feeds the next. Uploaded pictures are not drawn from here |
+| **Uploaded picture** | Your picture again, skipping the previous result. Without an upload, the previous result is used and the image shows a warning |
+| **Both** (reference adapter only, its default) | The previous result and your uploaded pictures together. Not on Anima, whose adapter reads one picture |
 
 ### What each picture is used for
 
@@ -229,9 +227,9 @@ when it is off in Settings.
 
 | Use | What it does | Settings |
 |---|---|---|
-| **LLM guidance** | The LLM looks at it while writing the prompt | A note on what to take from it, e.g. "only the colours" |
-| **Reference adapter** | The model takes over its look or subject | Weight, where the adapter has one |
-| **Start image** | The img2img step starts from it | |
+| **LLM guidance** | The LLM looks at it while writing the prompt of each generate step. Needs **LLM guidance & LoRA selection** in Settings | A note on what to take from it, e.g. "only the colours" |
+| **Reference adapter** | The model copies its style or subject, not the layout | Weight, where the adapter has one |
+| **Start image** | The image is drawn over it (img2img) | |
 | **Video input** | The video step animates it or uses it as a reference | |
 | **ControlNet: Pose, Depth, Lines, …** | That ControlNet follows it | Tick *This is already a pose skeleton* (or depth map, line art) to use a finished map as it is. Otherwise it is read as a photo or drawing and converted |
 
@@ -349,7 +347,7 @@ removes the LLM from the generation loop entirely — only ComfyUI is needed.
 | **Prompt refinement** | on | The LLM rewrites the user's prompt using the model's skill before each generate. When off, the raw prompt is passed directly to ComfyUI with no modification. |
 | **Image review** | on | After each generation the LLM reviews the image and returns a verdict. An answer without a clear verdict is asked for once more, then counts as a rejection. Rejected iterations retry with a refined prompt. When off, every generation auto-accepts on the first attempt. |
 | **Learn from results** | on | The LLM improves each model's skill — a compact prompt-engineering guide — from accepted and rejected images. When off, every model uses its architecture's built-in default skill and no updates are written. |
-| **Vision guidance & LoRA selection** | on | The LLM receives reference images for compositional guidance, and can select LoRAs from the registry via tool calling. When off, references are only used to draw from (ControlNet, adapter, img2img), and LoRA selection falls back to always-on LoRAs only. |
+| **LLM guidance & LoRA selection** | on | The LLM receives reference images for compositional guidance, and can select LoRAs from the registry via tool calling. When off, references are only used to draw from (ControlNet, adapter, img2img), and LoRA selection falls back to always-on LoRAs only. |
 
 **Typical combinations:**
 
@@ -491,7 +489,8 @@ SSE events, replaying full history first.
 
 - `uses.controls` maps a ControlNet box (`pose`, `depth`, `lines`, `tile`, `pose3d`, `regions`, `map`) to `"photo"`, which
   is converted, or `"map"`, which is used as it is. `GET /api/sessions/workflows/:id/inputs` lists what a workflow takes.
-- Without `uses`, a reference is used for everything the workflow takes uploads for.
+- Without `uses`, a reference is used for everything the workflow takes uploads for, and shown to the LLM unless the
+  step has `referenceStrategy.visionNotes: false`.
 - `original` is the picture as uploaded; `filename` is the copy padded to a square for adapters.
 - `weight` is for the adapter and `note` for the LLM.
 

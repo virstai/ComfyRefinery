@@ -30,7 +30,7 @@
                 <option v-for="o in step.picture.options" :key="o" :value="o">{{ SOURCE_LABELS[o] }}{{ o === 'reference' && !genState.references.length ? ' (none uploaded)' : '' }}</option>
               </select>
             </label>
-            <span v-else>Picture: uploaded reference</span>
+            <span v-else>Picture: uploaded picture</span>
             <label v-if="step.picture.amountLabel">{{ step.picture.amountLabel }}
               <input type="number" :min="step.picture.min" :max="step.picture.max" step="0.05" :value="step.picture.amount" :disabled="running" @change="savePicture(step, { amount: $event.target.value }, $event.target)">
             </label>

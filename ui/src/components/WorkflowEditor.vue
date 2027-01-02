@@ -68,10 +68,7 @@
 
         <!-- Image inputs: unified mode for previous step output + user references -->
         <div class="review-block">
-          <strong>Image inputs</strong>
-          <label v-if="llmExtras" class="checkbox-label">
-            <input type="checkbox" v-model="step.visionNotes"> Show uploaded pictures to the LLM for guidance
-          </label>
+          <strong>Image inputs</strong><span class="hint"> — what the image is drawn from</span>
           <div class="row" style="margin-top:4px">
             <label>Draw from a picture
               <select v-model="step.imageMode">
@@ -106,6 +103,11 @@
           <p class="hint" :style="si > 0 && step.imageMode === 'txt2img' ? 'color:var(--warning, #d97706)' : ''">{{ pictureHint(si) }}</p>
         </div>
 
+        <ControlNetCards
+          v-if="archCap(si, 'controlNet')" :controls="step.controls" :model="config.models?.[step.modelId]"
+          :later="si > 0" :start-image="step.imageMode === 'init-image'" :llm="config.promptRefinement !== false"
+        />
+
         <!-- LoRAs -->
         <div class="review-block" v-if="archCap(si, 'lora')">
           <strong>LoRAs</strong>
@@ -131,11 +133,6 @@
           <button class="small secondary" style="margin-top:6px" @click="step.loras.push({ name: '', weight: 1.0 })">+ Add always-on LoRA</button>
           <p v-if="!lorasForStep(si).length" class="hint">No LoRAs registered for this model's architecture — see the Components page.</p>
         </div>
-
-        <ControlNetCards
-          v-if="archCap(si, 'controlNet')" :controls="step.controls" :model="config.models?.[step.modelId]"
-          :later="si > 0" :start-image="step.imageMode === 'init-image'"
-        />
 
       </template>
 
@@ -342,14 +339,14 @@ function lorasForStep(si) {
   return Object.values(loraRegistry.value).filter(l => l.architecture === arch);
 }
 
-function blankGenerateStep() {
+// A step after the first builds on the one before it unless told otherwise.
+function blankGenerateStep(later = false) {
   return {
     type: 'generate',
     modelId: '', width: '', height: '', steps: '', cfgScale: '', guidance: '',
     sampler: '', scheduler: '', negativePrompt: '', refinerSwitchAt: '',
     maxIterations: '', humanReview: false, gracePeriod: '',
-    imageMode: 'txt2img', pictureSource: '', imageDenoise: '', adapterModel: '', adapterWeight: '',
-    visionNotes: false,
+    imageMode: later ? 'init-image' : 'txt2img', pictureSource: '', imageDenoise: '', adapterModel: '', adapterWeight: '',
     loras: [], llmLoras: false,
     controls: [], swapped: '',
   };
@@ -456,7 +453,6 @@ function stepFromDef(s) {
     maxIterations:   s.review?.maxIterations ?? '',
     humanReview:     s.review?.humanReview   ?? false,
     gracePeriod:     s.review?.gracePeriod   ?? '',
-    visionNotes:     s.referenceStrategy?.visionNotes ?? false,
     loras:           (s.loras ?? []).map(l => ({ ...l })),
     llmLoras:        s.llmLoras ?? false,
     adapterModel:    s.adapter?.model  ?? '',
@@ -527,16 +523,21 @@ function pictureSource(si) {
   return options.includes(chosen) ? chosen : options.includes('both') ? 'both' : 'previous';
 }
 
+const amountHint = si => ({
+  'init-image': ' A lower denoise keeps more of the picture.',
+  adapter:      ' The adapter copies its style or subject, not the layout.',
+}[form.steps[si].imageMode] ?? '');
+
 function pictureHint(si) {
   const ignore = form.steps[si].imageMode === 'txt2img';
-  if (si === 0) return ignore ? 'Draws from the prompt. ControlNets below take their own pictures.' : 'Uses the reference you upload in the prompt bar. Without one it draws from the prompt only.';
+  if (si === 0) return ignore ? 'Draws from the prompt. ControlNets below take their own pictures.' : 'Uses the picture you upload in the prompt bar. Without one it draws from the prompt only.' + amountHint(si);
   if (ignore) return "This step does not build on the step before it: it draws from the prompt only. Pick a mode to pass the previous step's result on.";
   const end = ' You can change this for a single session in the run view.';
   return {
-    previous:  "Builds on the previous step's result. Uploaded references are not used to draw in this step.",
-    reference: "Goes back to your uploaded reference and skips the previous step's result. If you upload none, the previous result is used.",
-    both:      "Shows the model the previous step's result and your uploaded references together.",
-  }[pictureSource(si)] + end;
+    previous:  "Builds on the previous step's result. Uploaded pictures are not drawn from in this step.",
+    reference: "Goes back to your uploaded picture and skips the previous step's result. If you upload none, the previous result is used.",
+    both:      "Shows the model the previous step's result and your uploaded pictures together.",
+  }[pictureSource(si)] + amountHint(si) + end;
 }
 
 // Both are part of the LLM writing the prompt, so they need it switched on in Settings.
@@ -583,7 +584,7 @@ function insertBeforeVideo(step) {
   if (vi === -1) form.steps.push(step);
   else           form.steps.splice(vi, 0, step);
 }
-function addGenerateStep() { insertBeforeVideo(blankGenerateStep()); }
+function addGenerateStep() { insertBeforeVideo(blankGenerateStep(form.steps.some(s => s.type !== 'video'))); }
 function addUpscaleStep()  { insertBeforeVideo(blankUpscaleStep()); }
 function addVideoStep()    { form.steps.push(blankVideoStep()); }
 function removeStep(si)    { form.steps.splice(si, 1); }
@@ -708,7 +709,6 @@ async function save() {
       ...(si > 0 && imageMode !== 'txt2img' && { pictureSource: pictureSource(si) }),
       review,
       referenceStrategy: {
-        visionNotes: s.visionNotes,
         diffusion: {
           mode: imageMode,
           ...(imageMode === 'init-image' && { denoise: Number(s.imageDenoise) || 0.6 }),

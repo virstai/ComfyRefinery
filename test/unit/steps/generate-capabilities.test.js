@@ -111,7 +111,7 @@ test('structural chainStrategy: applies preprocessor inline, no init image (pure
   );
   const nodeTypes = Object.values(wf).map(n => n.class_type);
   // Must have structural CN nodes
-  assert.ok(nodeTypes.includes('MiDaS-DepthMapPreprocessor'), 'depth preprocessor node');
+  assert.ok(nodeTypes.includes('DepthAnythingV2Preprocessor'), 'depth preprocessor node');
   assert.ok(nodeTypes.includes('ControlNetApplyAdvanced'),    'CN apply node');
   // Must NOT have init image: SDXL generates from noise for full style freedom
   assert.ok(!nodeTypes.includes('VAEEncode'), 'no VAEEncode: pure txt2img, no init image');

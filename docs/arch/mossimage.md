@@ -164,7 +164,7 @@ graph; ComfyRefinery uses its own LLM prompt writer instead (same system-prompt 
 
 - **Reference images need the edit LoRA** — the base model cannot copy a reference. Without the
   LoRA, adapter mode errors out by design instead of silently ignoring the references.
-- **Vision guidance notes still work** without the LoRA (the LLM sees the references), just like
+- **LLM guidance still works** without the LoRA (the LLM sees the references), just like
   on other archs.
 - **Text encoder VRAM:** the w4a8 Qwen3.5-9B is ~7 GB on top of the 5.4 GB int8 DiT. If VRAM is
   tight, place the encoder on a second GPU or the CPU via device placement.

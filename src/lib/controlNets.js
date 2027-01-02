@@ -12,7 +12,7 @@ const { imageMode, pictureSource, startImage, fullPicture } = require('./picture
 // from: files of the same slot share one picture, so switching between them keeps it.
 const KINDS = {
   pose:     { label: 'Pose',               slot: 'pose',    preprocessor: 'pose',          strength: 1.0, end: 1 },
-  depth:    { label: 'Depth',              slot: 'depth',   preprocessor: 'depth' },
+  depth:    { label: 'Depth',              slot: 'depth',   preprocessor: 'depth_anything' },
   lineart:  { label: 'Line art',           slot: 'lines',   preprocessor: 'lineart_anime' },
   scribble: { label: 'Scribble / sketch',  slot: 'lines',   preprocessor: 'scribble' },
   softedge: { label: 'Soft edges',         slot: 'lines',   preprocessor: 'softedge' },
@@ -24,7 +24,7 @@ const KINDS = {
   inpaint:  { label: 'Inpainting',         slot: 'map',     preprocessor: 'none', unsupported: 'needs a mask, which ComfyRefinery does not provide' },
 };
 const PREPROCESSOR_SLOT = {
-  pose: 'pose', depth: 'depth', softedge: 'lines', lineart_realistic: 'lines', lineart_anime: 'lines', canny: 'lines', scribble: 'lines',
+  pose: 'pose', depth: 'depth', depth_anything: 'depth', softedge: 'lines', lineart_realistic: 'lines', lineart_anime: 'lines', canny: 'lines', scribble: 'lines',
 };
 const LINE_PREPROCESSORS = ['softedge', 'lineart_realistic', 'lineart_anime', 'canny', 'scribble'];
 const SLOT_LABELS = { pose: 'Pose', depth: 'Depth', lines: 'Lines', tile: 'Tile', pose3d: '3D pose map', regions: 'Region map', map: 'Control map' };
@@ -70,12 +70,16 @@ function describeControlNet(filename, { folder, metadata, architecture } = {}) {
     architecture: arch,
     ...(arch === 'anima' ? { madeFor: animaSize(name, metadata) } : {}),
     kind,
-    preprocessor: kind === 'mixed' && arch === 'zimage' ? 'depth' : KINDS[kind]?.preprocessor ?? null,
+    preprocessor: kind === 'depth' || (kind === 'mixed' && arch === 'zimage') ? depthPreprocessor(name, arch) : KINDS[kind]?.preprocessor ?? null,
     ...(/anima-lllite-lineart-1/.test(name) ? { blackOnWhite: true } : {}),
     ...defaultAmounts(kind, arch),
     autoDetected: true,
   };
 }
+
+// A depth ControlNet follows best the kind of map it was trained on. The SD 1.5 set and files
+// that say so used MiDaS; newer ones, like Anima's, Depth Anything V2.
+const depthPreprocessor = (name, arch) => (/midas/.test(name) || arch === 'sd15' ? 'depth' : 'depth_anything');
 
 const folderFor = arch => (['anima', 'zimage'].includes(arch) ? 'model_patches' : 'controlnet');
 
@@ -87,7 +91,8 @@ function defaultAmounts(kind, arch) {
 // Worth knowing about a file, shown next to it.
 function controlNetNote(entry) {
   if (/anima-lllite-(depth|lineart|scribble|pose|any-test-like)-1|anima-lllite-inpainting-v1/i.test(entry.filename)) {
-    return 'Made for the older Anima Preview 3. It also works on Anima Base 1.0, with somewhat reduced quality.'
+    return (animaSize(entry.filename) === '2.9b' ? 'Based on weights for the older Anima Preview 3, so expect somewhat reduced quality.'
+      : 'Made for the older Anima Preview 3. It also works on Anima Base 1.0, with somewhat reduced quality.')
       + (/pose-1/i.test(entry.filename) ? ' The pose version is weak: it nudges the stance rather than fixing it.' : '');
   }
   return null;
@@ -158,6 +163,7 @@ function planControls(stepDef, { cfg, modelConfig, meta, chained, references }) 
     if (plan.source === 'draft') {
       if (!readsPose(entry)) throw new Error(`"${entry.label}" cannot use a pose draft. Choose another picture for it in the workflow step.`);
       plan.isMap = true;
+      if (plan.when === 'auto' && cfg?.promptRefinement === false) plan.skipped = 'the LLM decides about this pose, but Prompt refinement is off in Settings';
     } else if (plan.source === 'previous') {
       plan.image = chained ?? null;
       if (!plan.image) plan.skipped = 'there is no earlier step to take a picture from';
@@ -242,7 +248,7 @@ function workflowInputs(workflow, cfg, archMeta) {
   const adapters = withMode('adapter');
   const starts   = withMode('init-image');
   const out = [
-    { use: 'llm', label: 'LLM guidance', available: llmOn && gen.length > 0, on: gen.some(s => s.def.referenceStrategy?.visionNotes), steps: nums(gen),
+    { use: 'llm', label: 'LLM guidance', available: llmOn && gen.length > 0, on: gen.some(s => s.def.referenceStrategy?.visionNotes !== false), steps: nums(gen),
       why: llmOn ? null : 'Prompt refinement or LLM extras are off in Settings' },
     { use: 'adapter', label: 'Reference adapter', available: adapters.length > 0, steps: nums(adapters.filter(takesUploads)),
       weight: adapters.some(s => s.meta?.adapterFile?.weight), why: 'No step of this workflow uses an adapter' },

@@ -40,7 +40,7 @@
         v-if="sessionId"
         class="secondary small"
         :disabled="running || uploading || !seedValid"
-        title="Make more images in this session with the prompt and references shown here. Every step runs again, and what was wrong with earlier images is taken into account."
+        title="Make more images in this session with the prompt and pictures shown here. Every step runs again, and what was wrong with earlier images is taken into account."
         @click="$emit('continue', sessionId)"
         style="white-space:nowrap"
       >Continue</button>

@@ -61,7 +61,7 @@
             <label>Strength <input type="number" v-model="form.strength" min="0" max="2" step="0.05"></label>
             <label>End at (0–1) <input type="number" v-model="form.endPercent" min="0" max="1" step="0.05"></label>
           </div>
-          <label class="checkbox-label"><input type="checkbox" v-model="form.blackOnWhite"> Expects black lines on white <span class="hint">(converted lines are white on black, so they get inverted)</span></label>
+          <label v-if="isLineKind(form.kind, form.preprocessor)" class="checkbox-label"><input type="checkbox" v-model="form.blackOnWhite"> Expects black lines on white <span class="hint">(converted lines are white on black, so they get inverted)</span></label>
         </template>
 
         <div v-else class="row">
@@ -85,7 +85,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
 import { componentState, scanComponents, saveComponent } from '../stores/config.js';
-import { preprocessorLabel } from '../controls.js';
+import { preprocessorLabel, isLineKind } from '../controls.js';
 
 const props = defineProps({
   type:     { type: String, required: true }, // 'controlNets' | 'adapters'

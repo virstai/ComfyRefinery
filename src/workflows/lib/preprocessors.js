@@ -4,7 +4,8 @@
 // All preprocessors auto-download their model weights on first use.
 //
 // Rankings for photo-to-anime style transfer (Klein → SDXL Illustrious):
-//   depth      — best: encodes 3D spatial layout only, zero texture/color leakage
+//   depth_anything — best: 3D spatial layout only, no texture or color (Depth Anything V2)
+//   depth      — the older MiDaS, for ControlNets trained on its maps
 //   softedge   — good: loose edge contours, versatile, handles diverse sources
 //   lineart_realistic — precise lines from photographic/realistic sources
 //   lineart_anime     — smoother anime-style contours from already-stylized sources
@@ -12,12 +13,13 @@
 //   pose       — DWPose skeleton
 //   none       — image is already a control map; no node is added (lib/controls.js)
 //   canny      — avoid for style transfer: too rigid, over-constrains anatomy
-const PREPROCESSORS = ['depth', 'softedge', 'lineart_realistic', 'lineart_anime', 'canny', 'scribble', 'pose', 'none'];
+const PREPROCESSORS = ['depth_anything', 'depth', 'softedge', 'lineart_realistic', 'lineart_anime', 'canny', 'scribble', 'pose', 'none'];
 
 function buildPreprocessorNode(type, imageRef, resolution) {
   switch (type) {
+    case 'depth_anything':
+      return { class_type: 'DepthAnythingV2Preprocessor', inputs: { image: imageRef, ckpt_name: 'depth_anything_v2_vitl.pth', resolution } };
     case 'depth':
-      // MiDaS: reliable depth on diverse image types; no separate model download
       return { class_type: 'MiDaS-DepthMapPreprocessor', inputs: { image: imageRef, a: Math.PI * 2, bg_threshold: 0.1, resolution } };
     case 'softedge':
       return { class_type: 'HEDPreprocessor', inputs: { image: imageRef, safe: 'enable', resolution } };
