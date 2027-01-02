@@ -5,7 +5,7 @@ const { buildPreprocessorNode } = require('./preprocessors');
 const imagePath = ref => (ref.subfolder ? `${ref.subfolder}/${ref.filename}` : ref.filename);
 
 // Node ids of the n-th ControlNet of a graph. `map` previews the extracted control map.
-const ids = n => Object.fromEntries(['load', 'fit', 'map', 'invert', 'preview', 'loader', 'apply', 'trim'].map((k, i) => [k, String(700 + n * 10 + i)]));
+const ids = n => Object.fromEntries(['load', 'fit', 'map', 'invert', 'preview', 'loader', 'apply', 'trim', 'size', 'latent'].map((k, i) => [k, String(700 + n * 10 + i)]));
 const mapPreviewId = n => ids(n).preview;
 
 // Line detectors also draw a faint line along the border of a picture, which would cross the image
@@ -21,7 +21,7 @@ function withoutBorder({ width, height }, p) {
 // Adds every ControlNet in p.controls ({ image, model, preprocessor, invert, fit, padWhite, size,
 // strength, endPercent }) in order. `apply(loaderId, imageRef, control)` returns the apply node and
 // advances the caller's refs.
-function addControls(nodes, p, loaderNode, apply) {
+function addControls(nodes, p, loaderNode, apply) { // loaderNode(control) → the node that loads the weights
   (p.controls ?? []).forEach((c, n) => {
     if (!c.image || !c.model) return;
     const id = ids(n);
@@ -55,14 +55,14 @@ function addControls(nodes, p, loaderNode, apply) {
       }
       nodes[id.preview] = { class_type: 'PreviewImage', inputs: { images: imageRef } };
     } else if (fits && c.fit === 'pad') fit();
-    nodes[id.loader] = loaderNode(c.model);
+    nodes[id.loader] = loaderNode(c);
     nodes[id.apply]  = apply([id.loader, 0], imageRef, c, [id.apply, 0], [id.apply, 1]);
   });
 }
 
 // Standard ControlNets (SD 1.5, SDXL) steer the conditioning. Returns the new refs.
 function applyConditioningControls(nodes, p, positive, negative) {
-  addControls(nodes, p, name => ({ class_type: 'ControlNetLoader', inputs: { control_net_name: name } }), (loaderRef, image, c, out0, out1) => {
+  addControls(nodes, p, c => ({ class_type: 'ControlNetLoader', inputs: { control_net_name: c.model } }), (loaderRef, image, c, out0, out1) => {
     const node = { class_type: 'ControlNetApplyAdvanced', inputs: {
       positive, negative, control_net: loaderRef, image,
       strength: c.strength ?? 0.9, start_percent: 0.0, end_percent: c.endPercent ?? 1.0,
@@ -73,9 +73,28 @@ function applyConditioningControls(nodes, p, positive, negative) {
   return { positive, negative };
 }
 
-// Model-patch ControlNets (Anima LLLite, Z-Image Fun) change the model. They stack.
-function applyModelPatchControls(nodes, p, modelRef, applyClass, extraInputs = {}) {
-  addControls(nodes, p, name => ({ class_type: 'ModelPatchLoader', inputs: { name } }), (loaderRef, image, c, out0) => {
+// A map that is added to the image's latent has to have exactly its size: pictures are cut to 8
+// pixels, and the model rounds that up to 16.
+function encodeMap(nodes, p, image, vaeRef, id) {
+  const snap = v => Math.ceil(Math.floor(v / 8) / 2) * 16;
+  nodes[id.size]   = { class_type: 'ImageScale', inputs: { image, width: snap(p.width), height: snap(p.height), upscale_method: 'lanczos', crop: 'center' } };
+  nodes[id.latent] = { class_type: 'VAEEncode', inputs: { pixels: [id.size, 0], vae: vaeRef } };
+  return [id.latent, 0];
+}
+
+// Model-patch ControlNets (Anima LLLite, Z-Image Fun) change the model. They stack. Anima Control Pose
+// (controlLora) is a LoRA plus an apply node from its author, and needs the VAE.
+function applyModelPatchControls(nodes, p, modelRef, applyClass, extraInputs = {}, vaeRef = null) {
+  const loader = c => (c.controlLora
+    ? { class_type: 'LoraLoaderModelOnly', inputs: { model: modelRef, lora_name: c.model, strength_model: 1.0 } }
+    : { class_type: 'ModelPatchLoader', inputs: { name: c.model } });
+  addControls(nodes, p, loader, (loaderRef, image, c, out0) => {
+    if (c.controlLora) {
+      const ref = encodeMap(nodes, p, image, vaeRef, ids((p.controls ?? []).indexOf(c)));
+      modelRef = out0;
+      // The same file holds the LoRA and the network that reads the map. It has no end point.
+      return { class_type: 'AnimaControlApply', inputs: { model: loaderRef, control_latent: ref, control_embedder_path: c.model, strength: c.strength ?? 1.0 } };
+    }
     const node = { class_type: applyClass, inputs: {
       model: modelRef, model_patch: loaderRef, image, ...extraInputs,
       strength: c.strength ?? 0.9, start_percent: 0.0, end_percent: c.endPercent ?? 1.0,

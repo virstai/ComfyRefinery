@@ -7,14 +7,16 @@
 const config  = require('./config');
 const comfyui = require('./comfyui');
 const { detectArchitecture } = require('../lib/loraMeta');
+const { isControlLora } = require('../lib/controlNets');
 
 async function scan() {
-  const available = await comfyui.listLoras();
+  const all       = await comfyui.listLoras();
+  const available = all.filter(f => !isControlLora(f)); // those are listed as ControlNets
   const registry  = { ...(config.load().loras ?? {}) };
 
   // Guard: an empty list with a non-empty registry usually means a misparsed
   // object_info response, not a wiped loras folder — don't prune user data.
-  const shouldPrune = available.length > 0;
+  const shouldPrune = all.length > 0;
   for (const name of shouldPrune ? Object.keys(registry) : []) {
     if (!available.includes(name)) delete registry[name];
   }

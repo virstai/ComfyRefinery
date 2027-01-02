@@ -31,6 +31,12 @@ const PACKS = [
     features: [{ archs: ['anima'], feature: 'ControlNet (LLLite files in models/model_patches/)' }],
   },
   {
+    id: 'anima_control_pose', label: 'Anima Control Apply (from Anima-Control-Pose)', url: 'https://huggingface.co/Claquasse/Anima-Control-Pose/tree/main/comfyui',
+    nodes: ['AnimaControlApply'],
+    probe: { arch: 'anima', params: { controls: [{ image: PROBE_IMAGE, model: 'x.safetensors', controlLora: true }] } },
+    features: [{ archs: ['anima'], feature: 'Pose ControlNet "Anima Control Pose" (file in models/loras/)' }],
+  },
+  {
     id: 'zimage_control', label: 'Z-Image Fun ControlNet (ComfyUI core)', url: 'https://github.com/Comfy-Org/ComfyUI',
     nodes: ['ModelPatchLoader', 'QwenImageDiffsynthControlnet'],
     probe: { arch: 'zimage', params: { controls: [{ image: PROBE_IMAGE, model: 'x.safetensors' }] } },

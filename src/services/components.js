@@ -6,7 +6,7 @@
 
 const config  = require('./config');
 const comfyui = require('./comfyui');
-const { KINDS, describeControlNet, describeAdapter, controlNetNote } = require('../lib/controlNets');
+const { KINDS, isControlLora, describeControlNet, describeAdapter, controlNetNote } = require('../lib/controlNets');
 const { PREPROCESSORS } = require('../workflows/lib/preprocessors');
 
 const list = (node, input) => comfyui.fetchInputList(node, input).catch(() => null); // null: ComfyUI could not say
@@ -14,7 +14,7 @@ const list = (node, input) => comfyui.fetchInputList(node, input).catch(() => nu
 const TYPES = {
   controlNets: {
     // A file in both folders counts where the model-patch nodes find it.
-    folders:  [['model_patches', 'ModelPatchLoader', 'name'], ['controlnet', 'ControlNetLoader', 'control_net_name']],
+    folders:  [['model_patches', 'ModelPatchLoader', 'name'], ['controlnet', 'ControlNetLoader', 'control_net_name'], ['loras', 'LoraLoader', 'lora_name']],
     describe: describeControlNet,
     fields:   ['label', 'architecture', 'kind', 'madeFor', 'preprocessor', 'blackOnWhite', 'strength', 'endPercent'],
     note:     controlNetNote,
@@ -39,7 +39,9 @@ async function scanType(type) {
     ...folders.map(([, node, input]) => list(node, input)),
   ]);
   const found = new Map(); // filename → folder
-  folders.forEach(([folder], i) => (lists[i] ?? []).forEach(f => { if (!found.has(f)) found.set(f, folder); }));
+  folders.forEach(([folder], i) => (lists[i] ?? []).forEach(f => {
+    if (!found.has(f) && (folder !== 'loras' || isControlLora(f))) found.set(f, folder);
+  }));
 
   const before = config.load()[type] ?? {};
   const fresh  = {};

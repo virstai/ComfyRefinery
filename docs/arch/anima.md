@@ -12,12 +12,14 @@ It follows both booru tags and plain sentences. Native ComfyUI nodes only for ge
 | VAE | `qwen_image_vae.safetensors` | `models/vae/` |
 | Reference adapter *(optional)* | e.g. `ip_adapter-Character_Reference-10.safetensors` | `models/ipadapter/` |
 | ControlNet-LLLite weights *(optional)* | e.g. `anima-lllite-any-test-like-v2.safetensors` | `models/model_patches/` |
+| Anima Control Pose *(optional)* | `anima_pose_preview2.safetensors` | `models/loras/` |
 
 ## Where to download
 
 - **Model, text encoder, VAE** — [circlestone-labs/Anima](https://huggingface.co/circlestone-labs/Anima/tree/main/split_files)
 - **ControlNet-LLLite weights** — [Comfy-Org/Anima-LLLite](https://huggingface.co/Comfy-Org/Anima-LLLite/tree/main/model_patches) (start with `anima-lllite-any-test-like-v2`)
 - **3D pose and regional LLLite weights** — [toyxyz/Anima_ControlNet-LLLite](https://huggingface.co/toyxyz/Anima_ControlNet-LLLite)
+- **Anima Control Pose** — [Claquasse/Anima-Control-Pose](https://huggingface.co/Claquasse/Anima-Control-Pose) (only `anima_pose_preview2.safetensors`)
 - **IP-Adapter weights** — [LuciferTC/Anima-IP-Adapter](https://huggingface.co/LuciferTC/Anima-IP-Adapter)
 
 ## Recommended settings
@@ -36,6 +38,7 @@ for varied styles.
 ## Required custom nodes
 
 - **comfyui_controlnet_aux** *(for ControlNets that read a photo or drawing, and for the pose draft; not needed for maps you made yourself)* — [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux)
+- **Anima Control Apply** *(only for Anima Control Pose)* — the [`anima_control_lora`](https://huggingface.co/Claquasse/Anima-Control-Pose/tree/main/comfyui/anima_control_lora) folder
 - **ComfyUI-Anima_IP-Adapter** *(only for the reference adapter)* — [LuciferTC9527/ComfyUI-Anima_IP-Adapter](https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter)
 
 LLLite itself needs no node pack: ComfyRefinery uses the native `ModelPatchLoader` + `AnimaLLLiteApply` nodes (ComfyUI ≥ 0.29).
@@ -68,13 +71,14 @@ model keeps the ControlNets. You only pick another file when the new model needs
 | a 3D pose map you made | `anima_3dpose_6200`, or `anima_3dpose_outline_7000` for overlapping bodies | 3D pose map | Base 1.0 |
 | areas marked with colours | `anima_regional_4335` | Region colour map | Base 1.0 |
 | depth: overall shapes, near and far | `anima-lllite-depth-1` | Depth | Preview 3 |
-| a pose (weak) | `anima-lllite-pose-1` | Pose | Preview 3 |
+| a pose, from a photo or a pose skeleton | **`anima_pose_preview2`** ([setup](#anima-control-pose)) | Pose | Base 1.0 |
+| a pose (older, weak) | `anima-lllite-pose-1` | Pose | Preview 3 |
 | outlines, or a sketch (older) | `anima-lllite-lineart-1`, `anima-lllite-scribble-1`, `anima-lllite-any-test-like-1` | Line art, Scribble, Several kinds | Preview 3 |
 
 - **Start with `any-test-like-v2`.** It reads line art, sketches and grayscale pictures. In the ControlNet's card,
   **Turn the picture into** chooses between them; the default is anime line art.
 - **The files ending in `-1` were made for Anima Preview 3**, a test version from before Base 1.0. They still work on
-  Base 1.0 with somewhat reduced quality. Depth and pose have no newer version yet.
+  Base 1.0 with somewhat reduced quality. Depth has no newer version yet.
 - **Depth maps** are made with Depth Anything V2, which the depth weights were trained on.
 - **Inpainting weights** need a mask, which ComfyRefinery does not provide.
 
@@ -95,19 +99,42 @@ or switch a ControlNet off for one session. A step can use several ControlNets a
 
 ### Pose
 
-There are three ways to control a pose, from strongest to weakest:
+There are four ways to control a pose:
 
 1. **A 3D pose map** with the `anima_3dpose` weights. You make the map yourself, see below.
-2. **A picture with the pose you want.** `any-test-like-v2` also copies its outlines. `anima-lllite-pose-1` copies
-   only the stance. A ready-made pose skeleton (the coloured stick figure on black) works too: tick *This is already a
+2. **A picture with the pose you want, copying only the pose.** Use `anima_pose_preview2`, see
+   [Anima Control Pose](#anima-control-pose). A ready-made pose skeleton (the coloured stick figure on black) works too: tick *This is already a
    pose skeleton* under the picture.
-3. **No picture at all.** Add `anima-lllite-pose-1` and set **Picture it follows** to *No picture: pose
+3. **A picture with the pose you want, copying its outlines too.** Use `any-test-like-v2`. It follows the picture
+   closely, so clothes and body shape carry over.
+4. **No picture at all.** Add `anima_pose_preview2` and set **Picture it follows** to *No picture: pose
    from the prompt*. ComfyRefinery first renders a quick draft from your prompt, reads the pose from it, and the real image
    follows that pose. **When** decides if this happens for every image or only when the LLM asks for it. If no person
    is found in the draft, the step stops with an error.
 
 `anima-lllite-pose-1` is weak: it nudges the stance, does not fix hands or exact gestures, and can ignore the pose
-entirely. Describe the pose in the prompt as well, or use one of the stronger ways above.
+entirely. Use one of the ways above instead. With any of them, describing the pose in the prompt helps.
+
+#### Anima Control Pose
+
+Anima Control Pose is not an LLLite file. It is a LoRA that reads a pose skeleton, with a node from its author.
+
+1. Put `anima_pose_preview2.safetensors` in `models/loras/`, **not** in `models/model_patches/`. Keep the file name:
+   ComfyRefinery recognises it by that. `adapter_model.safetensors` in the same place is not needed.
+2. Copy the folder `comfyui/anima_control_lora` from its page into ComfyUI's `custom_nodes/` and restart ComfyUI. The
+   other folder there, `ComfyUI-anima-pose-control`, is not needed: ComfyRefinery reads the pose with
+   `comfyui_controlnet_aux`.
+3. Press **Rescan** on the Components page. The file is listed under **ControlNets**, not under LoRAs. Add it to a step
+   like any other ControlNet.
+
+- It is made for Anima Base 1.0 and fine-tunes of it, and does not work on 2.9B.
+- It works best at around 1024x1024 pixels in total, which is the default.
+- Leave **Width** and **Height** blank, or use a picture of the same shape as the image. A small figure with much empty
+  space around it is followed loosely.
+- It is an early version. Standing poses work best; running, jumping and sitting can fail, and hands can merge. Try
+  another seed first. A higher **Strength** (up to 2) follows the pose more closely but can cost quality.
+- There is no **End at** setting: it is active for all steps.
+- The weights carry Anima Base's non-commercial license.
 
 ### 3D pose and regional maps
 
@@ -140,9 +167,9 @@ knight on the left, a fox on the right". The weights carry Anima Base's non-comm
 | a warning says no person was found | the pose could not be read from the picture. If it already is a pose skeleton, tick *This is already a pose skeleton* |
 | the result copies too much | lower **Strength** or **End at** |
 | the image has bars or the figure is cut off | clear **Width** and **Height** in the step so the image takes the shape of the picture, and upload the picture without added bars |
-| a file is missing from the list | it is in `models/model_patches/`; press **Rescan** on the Components page |
+| a file is missing from the list | it is in `models/model_patches/` (Anima Control Pose: `models/loras/`); press **Rescan** on the Components page |
 | a file is not recognised | set **What it follows** on the Components page |
-| an error about a missing node | `comfyui_controlnet_aux` is installed and ComfyUI was restarted |
+| an error about a missing node | `comfyui_controlnet_aux` (`AnimaControlApply`: the `anima_control_lora` folder) is installed and ComfyUI was restarted |
 
 ## Reference adapter (IP-Adapter)
 

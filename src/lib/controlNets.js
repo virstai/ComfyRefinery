@@ -59,13 +59,17 @@ function animaSize(name, metadata) {
   return /2\.?9b/i.test(name ?? '') ? '2.9b' : 'base';
 }
 
+// Anima Control Pose is a LoRA with a small network for the map in the same file, so it lives in
+// models/loras/. Told apart from ordinary pose LoRAs by its published names.
+const isControlLora = f => /anima[-_ ]?pose[-_ ]?preview|anima[-_ ]?control[-_ ]?pose/i.test(baseName(f));
+
 // A new registry entry from the file name and its metadata.
 function describeControlNet(filename, { folder, metadata, architecture } = {}) {
   const name = baseName(filename).toLowerCase();
   const arch = architecture ?? detectArchitecture(metadata) ?? first(ARCH_PATTERNS, name);
   const kind = metadata?.['lllite.cond_in_channels'] === '4' ? 'inpaint' : first(KIND_PATTERNS, name);
   return {
-    filename, folder: folder ?? folderFor(arch),
+    filename, folder: folder ?? (isControlLora(filename) ? 'loras' : folderFor(arch)),
     label:        baseName(filename),
     architecture: arch,
     ...(arch === 'anima' ? { madeFor: animaSize(name, metadata) } : {}),
@@ -90,6 +94,7 @@ function defaultAmounts(kind, arch) {
 
 // Worth knowing about a file, shown next to it.
 function controlNetNote(entry) {
+  if (entry.folder === 'loras') return 'Needs the Anima Control Apply node in ComfyUI. Experimental: it can still miss a pose, mostly running, jumping and sitting ones.';
   if (/anima-lllite-(depth|lineart|scribble|pose|any-test-like)-1|anima-lllite-inpainting-v1/i.test(entry.filename)) {
     return (animaSize(entry.filename) === '2.9b' ? 'Based on weights for the older Anima Preview 3, so expect somewhat reduced quality.'
       : 'Made for the older Anima Preview 3. It also works on Anima Base 1.0, with somewhat reduced quality.')
@@ -104,7 +109,7 @@ function misfit(entry, arch, meta) {
   if (!meta?.capabilities?.controlNet) return `ControlNet is not supported on ${meta?.label ?? `"${arch}"`}`;
   if (KINDS[entry.kind]?.unsupported) return `"${label}" ${KINDS[entry.kind].unsupported}`;
   if (entry.architecture && entry.architecture !== arch) return `"${label}" is for another architecture (${entry.architecture}) than this step's model (${arch})`;
-  if (entry.folder && entry.folder !== folderFor(arch)) return `"${label}" must be in ComfyUI's models/${folderFor(arch)}/ folder to work with ${meta.label}`;
+  if (entry.folder && entry.folder !== folderFor(arch) && !(arch === 'anima' && isControlLora(entry.filename))) return `"${label}" must be in ComfyUI's models/${folderFor(arch)}/ folder to work with ${meta.label}`;
   return null;
 }
 
@@ -113,7 +118,7 @@ function sizeMismatch(entry, model) {
   const size = animaSize(model?.unetName);
   if (size === entry.madeFor) return null;
   const name = s => (s === '2.9b' ? 'Anima 2.9B' : 'Anima Base');
-  return `"${entry.label}" is made for ${name(entry.madeFor)} and has almost no effect on ${name(size)}, which this model looks like.`;
+  return `"${entry.label}" is made for ${name(entry.madeFor)} and ${entry.folder === 'loras' ? 'does not work' : 'has almost no effect'} on ${name(size)}, which this model looks like.`;
 }
 
 // ── A step's ControlNets ───────────────────────────────────────────────────
@@ -327,6 +332,6 @@ function adapterFields(stepDef, cfg, arch) {
 }
 
 module.exports = {
-  KINDS, SLOT_LABELS, folderFor, describeControlNet, describeAdapter, controlNetNote, entryFor, slotOf, preprocessorOf, defaultAmounts,
+  KINDS, SLOT_LABELS, folderFor, isControlLora, describeControlNet, describeAdapter, controlNetNote, entryFor, slotOf, preprocessorOf, defaultAmounts,
   planControls, controlsView, checkControlChoice, applyControlChoices, workflowInputs, cleanReferences, adapterFields,
 };

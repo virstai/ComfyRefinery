@@ -18,12 +18,15 @@ const PATCH_ARCHS  = ['anima', 'zimage'];
 const animaSize    = model => (/2\.?9b/i.test(model?.unetName ?? '') ? '2.9b' : 'base');
 const SIZE_LABELS  = { base: 'Anima Base', '2.9b': 'Anima 2.9B' };
 
+// Anima Control Pose: a LoRA that reads a map. Its node has no end point.
+export const isControlLora = entry => entry?.folder === 'loras';
+
 export const fitsArch = (entry, arch, kinds) => (!entry.architecture || entry.architecture === arch)
-  && !kinds?.[entry.kind]?.unsupported && (entry.folder === 'model_patches') === PATCH_ARCHS.includes(arch);
+  && !kinds?.[entry.kind]?.unsupported && (arch === 'anima' && isControlLora(entry) || (entry.folder === 'model_patches') === PATCH_ARCHS.includes(arch));
 
 export function sizeProblem(entry, model) {
   if (entry?.architecture !== 'anima' || !entry.madeFor || entry.madeFor === 'any' || entry.madeFor === animaSize(model)) return null;
-  return `Made for ${SIZE_LABELS[entry.madeFor]}: almost no effect on ${SIZE_LABELS[animaSize(model)]}, which this model looks like.`;
+  return `Made for ${SIZE_LABELS[entry.madeFor]}: ${isControlLora(entry) ? 'does not work' : 'almost no effect'} on ${SIZE_LABELS[animaSize(model)]}, which this model looks like.`;
 }
 
 // The same kind of ControlNet for another model, so changing a step's model keeps its setup.

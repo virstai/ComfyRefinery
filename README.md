@@ -37,6 +37,7 @@ what you need for the archs you actually use.
 |---|---|---|---|
 | **ComfyUI_IPAdapter_plus** | [cubiq/ComfyUI_IPAdapter_plus](https://github.com/cubiq/ComfyUI_IPAdapter_plus) | Reference adapter (IPAdapter) | SD 1.5, SDXL |
 | **comfyui_controlnet_aux** | [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) | Turning photos and drawings into ControlNet maps (depth, soft edges, line art, scribble, canny, pose) | SD 1.5, SDXL, Anima, Z-Image |
+| **anima_control_lora** | [Claquasse/Anima-Control-Pose](https://huggingface.co/Claquasse/Anima-Control-Pose/tree/main/comfyui) | Pose ControlNet "Anima Control Pose" | Anima |
 | **ComfyUI-Anima_IP-Adapter** | [LuciferTC9527/ComfyUI-Anima_IP-Adapter](https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter) | Reference adapter on Anima | Anima |
 | **ComfyUI-MultiGPU** | [pollockjj/ComfyUI-MultiGPU](https://github.com/pollockjj/ComfyUI-MultiGPU) | Device placement: load text encoders or VAEs on another GPU or the CPU (model settings) | All |
 
@@ -55,6 +56,7 @@ categories:
 | **Illustrious XL ControlNets** | `illustriousXLv0.1_depth_midas_fp16.safetensors`, `illustriousXLv0.1_Softedge_fp16.safetensors` | `models/controlnet/` | ControlNet on Illustrious XL checkpoints — see [docs/arch/sdxl.md](docs/arch/sdxl.md#controlnet) |
 | **Flux Redux** | `flux1-redux-dev.safetensors` + `sigclip_vision_patch14_384.safetensors` | `models/style_models/`, `models/clip_vision/` | Reference adapter on Flux.1 |
 | **HunyuanVideo CLIP Vision** | `sigclip_vision_patch14_384.safetensors` (1.5) or `llava_llama3_vision.safetensors` (1.0) | `models/clip_vision/` | Image-to-video conditioning on HunyuanVideo |
+| **Anima Control Pose** | `anima_pose_preview2.safetensors` | `models/loras/` | Pose ControlNet on Anima — see [docs/arch/anima.md](docs/arch/anima.md#anima-control-pose) |
 | **Z-Image Fun ControlNet Union** | `Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors` (Turbo) or `Z-Image-Fun-Controlnet-Union-2.1-lite.safetensors` (Base) | `models/model_patches/` | ControlNet on Z-Image — see [docs/arch/zimage.md](docs/arch/zimage.md) |
 | **Krea 2 style reference LoRA** | `krea2_style_reference.safetensors` | `models/loras/` | Reference adapter on Krea 2 — from [Comfy-Org/Krea-2](https://huggingface.co/Comfy-Org/Krea-2/tree/main/loras) |
 | **MOSS-Image edit LoRA** | `moss_image_edit_lora_rank_64_bf16.safetensors` | `models/loras/` | Reference adapter on MOSS-Image — see [docs/arch/mossimage.md](docs/arch/mossimage.md) |
@@ -392,7 +394,7 @@ image, press **Refuse acceptance**, then **Continue** to keep iterating.
 | `flux2` | Flux 2 (Dev / Klein) | Split only (UNet + CLIP/Mistral or Qwen-3 + VAE) | ✓ | ReferenceLatent | — |
 | `sd3` | SD 3 / SD 3.5 | Checkpoint + optional external VAE | ✓ | — | — |
 | `chroma` | Chroma1-HD | Split only (UNet + T5 encoder + VAE); standard ComfyUI nodes | ✓ | — | — |
-| `anima` | Anima | Split only (UNet + CLIP/Qwen-3 + Qwen-Image VAE) | ✓ | IP-Adapter ¹ | LLLite ² |
+| `anima` | Anima | Split only (UNet + CLIP/Qwen-3 + Qwen-Image VAE) | ✓ | IP-Adapter ¹ | LLLite ², Control Pose ⁵ |
 | `zimage` | Z-Image | Split only (UNet + CLIP/Qwen-3 4B + VAE); standard ComfyUI nodes | ✓ | — | Fun Union ² |
 | `krea2` | Krea 2 | Split only (UNet + CLIP/Qwen3-VL-4B + Qwen-Image VAE); standard ComfyUI nodes | ✓ | Style LoRA ³ | — |
 | `mossimage` | MOSS-Image | Split only (UNet + CLIP/Qwen3.5-9B + FLUX.2 small VAE); native ComfyUI ≥ 0.42 nodes | ✓ | Edit LoRA ⁴ | — |
@@ -400,7 +402,8 @@ image, press **Refuse acceptance**, then **Continue** to keep iterating.
 ¹ Uses the first reference image only; requires ComfyUI-Anima_IP-Adapter.  
 ² Model patches in `models/model_patches/` rather than standard ControlNets.  
 ³ Up to three style references through the official style reference LoRA set on the model — see [docs/arch/krea2.md](docs/arch/krea2.md).  
-⁴ MOSS-Image references go through the official edit LoRA (`TextEncodeMOSSImageEdit`, ComfyUI ≥ 0.43) set on the model — see [docs/arch/mossimage.md](docs/arch/mossimage.md).
+⁴ MOSS-Image references go through the official edit LoRA (`TextEncodeMOSSImageEdit`, ComfyUI ≥ 0.43) set on the model — see [docs/arch/mossimage.md](docs/arch/mossimage.md).  
+⁵ Anima Control Pose: a LoRA in `models/loras/` with its own node — see [docs/arch/anima.md](docs/arch/anima.md#anima-control-pose).
 
 Step defaults follow the model file where it matters: Turbo, Schnell, Klein, Raw and similar files get the
 steps and CFG they were trained for, recognised by file name. The workflow editor shows the resulting

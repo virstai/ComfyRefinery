@@ -37,8 +37,8 @@ function build(params) {
   nodes["4"] = { class_type: "CLIPTextEncode", inputs: { text: p.positivePrompt, clip: clipRef } };
   nodes["5"] = { class_type: "CLIPTextEncode", inputs: { text: p.negativePrompt, clip: clipRef } };
 
-  // Anima-LLLite ControlNets (nodes 700+) through ComfyUI core's nodes.
-  modelRef = applyModelPatchControls(nodes, p, modelRef, "AnimaLLLiteApply");
+  // ControlNets (nodes 700+): Anima-LLLite through ComfyUI core's nodes, and Anima Control Pose.
+  modelRef = applyModelPatchControls(nodes, p, modelRef, "AnimaLLLiteApply", {}, ["3", 0]);
 
   // IP-Adapter (nodes 50–52, LuciferTC9527/ComfyUI-Anima_IP-Adapter). The apply node keeps
   // one set of image tokens per model, so a second apply would replace the first:

@@ -48,7 +48,7 @@
       </div>
       <details class="control-more" :open="c.endPercent !== '' || !!c.fit">
         <summary class="hint">More</summary>
-        <label>End at (0–1) <span class="hint">1 follows the picture to the last step. Lower lets go earlier, for freer details</span>
+        <label v-if="!isControlLora(entry(c))">End at (0–1) <span class="hint">1 follows the picture to the last step. Lower lets go earlier, for freer details</span>
           <input type="number" v-model.number="c.endPercent" min="0.1" max="1" step="0.05" :placeholder="entry(c)?.endPercent ?? 1">
         </label>
         <label v-if="c.model && c.picture !== 'draft'">If the picture has another shape
@@ -77,7 +77,7 @@
 import { computed, ref } from 'vue';
 import { componentState } from '../stores/config.js';
 import { pictureUrl, uploadPictures, readyMadeLabel } from '../pictures.js';
-import { CONTROL_SOURCES, preprocessorLabel, fitsArch, sizeProblem, sameKindFor, readsPose, slotOf as slotFor, defaultFit, FIT_LABELS, controlFromDef } from '../controls.js';
+import { CONTROL_SOURCES, preprocessorLabel, fitsArch, isControlLora, sizeProblem, sameKindFor, readsPose, slotOf as slotFor, defaultFit, FIT_LABELS, controlFromDef } from '../controls.js';
 
 const props = defineProps({
   controls:   { type: Array,   required: true }, // edited in place

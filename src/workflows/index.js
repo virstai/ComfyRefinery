@@ -82,7 +82,7 @@ const ARCH_META = {
       clipL:   'Qwen 3 0.6B — qwen_3_06b_base.safetensors.',
       vaeName: 'qwen_image_vae.safetensors.',
     },
-    notes:        'ControlNet (picked in the workflow step) uses Anima-LLLite files in models/model_patches/ through native ComfyUI nodes (core ≥ 0.29). The file must be made for your model: files for Anima Base have almost no effect on Anima 2.9B, and ComfyUI reports no error. Turning a photo or drawing into a control map needs Fannovel16/comfyui_controlnet_aux. Reference adapter mode needs LuciferTC9527/ComfyUI-Anima_IP-Adapter and uses the first reference image only. Files with "turbo" in the name default to 10 steps at CFG 1.',
+    notes:        'ControlNet (picked in the workflow step) uses Anima-LLLite files in models/model_patches/ through native ComfyUI nodes (core ≥ 0.29). The file must be made for your model: files for Anima Base have almost no effect on Anima 2.9B, and ComfyUI reports no error. Anima Control Pose, the better pose ControlNet, goes in models/loras/ and needs the anima_control_lora node from huggingface.co/Claquasse/Anima-Control-Pose. Turning a photo or drawing into a control map needs Fannovel16/comfyui_controlnet_aux. Reference adapter mode needs LuciferTC9527/ComfyUI-Anima_IP-Adapter and uses the first reference image only. Files with "turbo" in the name default to 10 steps at CFG 1.',
   },
   wanvideo: {
     label:        'WanVideo (Wan 2.2)',

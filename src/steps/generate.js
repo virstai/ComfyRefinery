@@ -292,7 +292,7 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
   ].map(asNeeded);
   const adapterParam = meta?.capabilities?.adapter && ADAPTER_PARAM[arch];
   const controls     = activeControls(prepareResult)
-    .map(({ image, entry, preprocessor, invert, fit, padWhite, size, strength, endPercent }) => ({ image, model: entry.filename, preprocessor, invert, fit, padWhite, size, strength, endPercent }));
+    .map(({ image, entry, preprocessor, invert, fit, padWhite, size, strength, endPercent }) => ({ image, model: entry.filename, controlLora: entry.folder === 'loras', preprocessor, invert, fit, padWhite, size, strength, endPercent }));
 
   const { workflow } = buildArchWorkflow(ctx.modelConfig, {
     ...prepareResult.params,

@@ -588,6 +588,11 @@ Integration tests write to a tmpDir; set `DATA_DIR` / `SESSIONS_DIR` / `SKILLS_D
   an arm extended toward the camera) at any strength/schedule, on base or
   finetuned anima models (verified by fixed-seed A/B sweeps). Watch the
   kohya-ss/Anima-LLLite HF repo for stronger pose weight releases.
+- **Anima Control Pose** (`anima_pose_preview2.safetensors`, Claquasse): a control-LoRA in `models/loras/`, listed as a
+  pose ControlNet and kept out of the LoRA registry (`isControlLora`, matched on the file name; registry `folder` is
+  `loras`). Graph: `LoraLoaderModelOnly` → `AnimaControlApply` with the map VAE-encoded at exactly the latent's size
+  (`encodeMap` in `src/workflows/lib/controls.js`), else the tokens don't line up and ComfyUI errors. No end percent.
+  Base 1.0 only (28 blocks).
 - **Anima-LLLite**: uses ComfyUI core nodes (`ModelPatchLoader` + `AnimaLLLiteApply`, core >= 0.29);
   weights go in `ComfyUI/models/model_patches/`. The kohya-ss node pack once registered the same
   `AnimaLLLiteApply` name with different inputs; it is no longer used. Weights must match the UNet's

@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
-const { describeControlNet, describeAdapter, controlNetNote, workflowInputs, planControls, cleanReferences, controlsView, checkControlChoice, applyControlChoices } = require('../../../src/lib/controlNets');
+const { describeControlNet, isControlLora, describeAdapter, controlNetNote, workflowInputs, planControls, cleanReferences, controlsView, checkControlChoice, applyControlChoices } = require('../../../src/lib/controlNets');
 const { archMeta } = require('../../../src/workflows');
 const { runStep, nodes } = require('../../support/step');
 
@@ -192,4 +192,29 @@ test('the LLM sees the pictures marked for it', async () => {
   const refs = [ref('a', { uses: { llm: true } }), ref('b', { uses: { llm: false } }), ref('c')];
   assert.deepEqual(guidanceRefs(step(), { references: refs }).map(r => r.filename), ['a', 'c']);
   assert.deepEqual(guidanceRefs(step(false), { references: refs }).map(r => r.filename), ['a']);
+});
+
+test('Anima Control Pose: a LoRA file that is used as a pose ControlNet', async () => {
+  const name = file('anima_pose_preview2');
+  const e = describeControlNet(name, { folder: 'loras' });
+  assert.deepEqual([e.architecture, e.kind, e.preprocessor, e.folder, e.madeFor, e.strength], ['anima', 'pose', 'pose', 'loras', 'base', 1]);
+  for (const other of ['anima_pose_sitting', 'dynamic-poses-slider-anima']) assert.equal(isControlLora(file(other)), false);
+
+  const controls = [{ model: file(LLL + 'any-test-like-v2') }, { model: name, strength: 1.2 }];
+  const { graph } = await runStep({ controls, params: { width: 840, height: 1080 } }, { model: anima, references: [ref('a.png')] });
+  const [apply] = nodes(graph, 'AnimaControlApply');
+  assert.deepEqual([apply.inputs.control_embedder_path, apply.inputs.strength], [name, 1.2]);
+  // LLLite → LoRA → control → sampler
+  const lora = graph[apply.inputs.model[0]];
+  assert.deepEqual([lora.class_type, lora.inputs.lora_name], ['LoraLoaderModelOnly', name]);
+  assert.equal(graph[lora.inputs.model[0]].class_type, 'AnimaLLLiteApply');
+  assert.equal(graph[nodes(graph, 'KSampler')[0].inputs.model[0]], apply);
+  // the map has the size the model works at: 840x1080 is 105x135 latent, rounded up to 106x136
+  const encode = graph[apply.inputs.control_latent[0]];
+  assert.equal(graph[encode.inputs.vae[0]].class_type, 'VAELoader');
+  const size = graph[encode.inputs.pixels[0]].inputs;
+  assert.deepEqual([size.width, size.height], [848, 1088]);
+
+  const big = await runStep({ controls: [{ model: name }] }, { model: { ...anima, unetName: 'anima29B_v10.safetensors' }, references: [ref('a.png')] });
+  assert.match(big.prep.warnings[0], /does not work on Anima 2.9B/);
 });
