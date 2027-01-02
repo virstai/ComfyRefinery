@@ -17,7 +17,7 @@
       <!-- ── Generate step ──────────────────────────────────────────────── -->
       <template v-if="step.type !== 'upscale' && step.type !== 'video'">
         <label>Model
-          <select v-model="step.modelId">
+          <select v-model="step.modelId" @change="onModelChange(si)">
             <option value="">— select model —</option>
             <template v-for="(m, id) in config.models" :key="id">
               <option v-if="!archMeta[m.architecture]?.videoArch" :value="id">
@@ -26,12 +26,21 @@
             </template>
           </select>
         </label>
+        <p v-if="step.swapped" class="hint">{{ step.swapped }}</p>
 
         <div class="row">
-          <label>Width  <input type="number" v-model.number="step.width"  step="64" :placeholder="archDefault(si, 'width')"></label>
-          <label>Height <input type="number" v-model.number="step.height" step="64" :placeholder="archDefault(si, 'height')"></label>
+          <label v-if="step.imageMode !== 'init-image'">Image size
+            <select v-model="step.sizeFrom">
+              <option v-for="o in sizeOptions(si)" :key="o" :value="o">{{ SIZE_LABELS[o] }}</option>
+            </select>
+          </label>
+          <template v-if="step.sizeFrom === 'fixed' || step.imageMode === 'init-image'">
+            <label>Width  <input type="number" v-model.number="step.width"  step="64" :placeholder="archDefault(si, 'width')"></label>
+            <label>Height <input type="number" v-model.number="step.height" step="64" :placeholder="archDefault(si, 'height')"></label>
+          </template>
           <label>Steps  <input type="number" v-model.number="step.steps"  min="1"   :placeholder="archDefault(si, 'steps')"></label>
         </div>
+        <p class="hint" style="margin-bottom:12px">{{ sizeHint(si) }}</p>
         <div class="row">
           <label v-if="showCfg(si)">CFG scale
             <input type="number" v-model.number="step.cfgScale" step="0.5" :placeholder="archDefault(si, 'cfgScale')">
@@ -67,43 +76,50 @@
 
         <!-- Image inputs: unified mode for previous step output + user references -->
         <div class="review-block">
-          <strong>Image inputs</strong>
-          <label v-if="config.llmExtras !== false" class="checkbox-label">
-            <input type="checkbox" v-model="step.visionNotes"> Pass references to LLM for composition guidance
-          </label>
+          <strong>Image inputs</strong><span class="hint"> — what the image is drawn from</span>
           <div class="row" style="margin-top:4px">
-            <label>Mode
+            <label>Draw from a picture
               <select v-model="step.imageMode">
-                <option value="txt2img">Ignore</option>
-                <option value="init-image">Init-image (img2img)</option>
-                <option v-if="archCap(si, 'adapter')" value="adapter">Adapter</option>
-                <option v-if="archCap(si, 'tileControlNet')" value="tile">Tile ControlNet</option>
-                <option v-if="archCap(si, 'structuralControlNet')" value="structural">Structural ControlNet</option>
+                <option value="txt2img">None (prompt only)</option>
+                <option value="init-image">Start from the picture (img2img)</option>
+                <option v-if="archCap(si, 'adapter')" value="adapter">Reference adapter (style, subject)</option>
               </select>
             </label>
-<label v-if="step.imageMode === 'init-image'">Denoise
-              <input type="number" v-model.number="step.imageDenoise" min="0.01" max="1" step="0.05" placeholder="0.6">
+            <label v-if="si > 0 && step.imageMode !== 'txt2img'">Picture to use
+              <select :value="pictureSource(si)" @change="step.pictureSource = $event.target.value">
+                <option v-for="o in pictureOptions(si)" :key="o" :value="o">{{ SOURCE_LABELS[o] }}</option>
+              </select>
             </label>
-            <label v-if="step.imageMode === 'tile' || step.imageMode === 'structural'">Strength
-              <input type="number" v-model.number="step.imageStrength" min="0" max="2" step="0.05" :placeholder="step.imageMode === 'structural' ? '0.9' : '0.5'">
+            <label v-if="step.imageMode === 'init-image'">Denoise
+              <input type="number" v-model.number="step.imageDenoise" min="0.01" max="1" step="0.05" :placeholder="si > 0 ? '0.5' : '0.6'">
             </label>
-            <label v-if="step.imageMode === 'structural'">End at step %
-              <input type="number" v-model.number="step.imageEndPercent" min="0.1" max="1" step="0.05" placeholder="0.65">
-            </label>
-            <label v-if="step.imageMode === 'tile'">Denoise
-              <input type="number" v-model.number="step.imageDenoise" min="0.01" max="1" step="0.05" placeholder="0.65">
-            </label>
+            <template v-if="step.imageMode === 'adapter' && adapterFile(si)">
+              <label>Adapter file
+                <select v-model="step.adapterModel">
+                  <option value="">— select —</option>
+                  <option v-for="a in adaptersFor(si)" :key="a.filename" :value="a.filename">{{ a.label }}</option>
+                </select>
+              </label>
+              <label v-if="adapterFile(si).weight">Adapter weight
+                <input type="number" v-model.number="step.adapterWeight" min="0" max="2" step="0.05" :placeholder="componentState.adapters[step.adapterModel]?.weight ?? adapterFile(si).weight">
+              </label>
+            </template>
           </div>
-          <p v-if="step.imageMode === 'structural'" class="hint">
-            Extracts structure (depth map, edges, etc.) from the previous step's output as ControlNet conditioning. The model generates from pure text — full style freedom. Preprocessor is configured on the model (Models panel). End at step % stops CN influence before the final detail passes — lower values (e.g. 0.5) help with faces/eyes at the cost of less structural fidelity.
+          <p v-if="step.imageMode === 'adapter' && adapterFile(si) && !adaptersFor(si).length" class="hint" style="color:var(--warning, #d97706)">
+            ComfyUI has no adapter file for this model. Add one, then press Rescan on the Components page.
           </p>
-          <p v-else-if="si > 0" class="hint">Applies to the previous step's output and user-uploaded references. If both are present, the previous step's output takes priority.</p>
+          <p class="hint" :style="si > 0 && step.imageMode === 'txt2img' ? 'color:var(--warning, #d97706)' : ''">{{ pictureHint(si) }}</p>
         </div>
+
+        <ControlNetCards
+          v-if="archCap(si, 'controlNet')" :controls="step.controls" :model="config.models?.[step.modelId]"
+          :later="si > 0" :start-image="step.imageMode === 'init-image'" :llm="config.promptRefinement !== false"
+        />
 
         <!-- LoRAs -->
         <div class="review-block" v-if="archCap(si, 'lora')">
           <strong>LoRAs</strong>
-          <label v-if="config.llmExtras !== false" class="checkbox-label">
+          <label v-if="llmExtras" class="checkbox-label">
             <input type="checkbox" v-model="step.llmLoras"> LLM may add LoRAs (tool calling)
           </label>
           <div v-for="(l, li) in step.loras" :key="li" class="row" style="margin-top:6px">
@@ -123,34 +139,7 @@
             >Remove</button>
           </div>
           <button class="small secondary" style="margin-top:6px" @click="step.loras.push({ name: '', weight: 1.0 })">+ Add always-on LoRA</button>
-          <p v-if="!lorasForStep(si).length" class="hint">No LoRAs registered for this model's architecture — see the LoRAs panel.</p>
-        </div>
-
-        <!-- Pose ControlNet -->
-        <div class="review-block" v-if="archCap(si, 'controlNet')">
-          <strong>Pose ControlNet</strong>
-          <div class="row" style="margin-top:6px">
-            <label>Pose mode
-              <select v-model="step.poseMode">
-                <option value="off">Off</option>
-                <option value="auto">Auto (LLM decides)</option>
-                <option value="always">Always</option>
-              </select>
-            </label>
-            <template v-if="step.poseMode !== 'off'">
-              <label>Strength
-                <input type="number" v-model.number="step.cnStrength" min="0" max="2" step="0.05">
-              </label>
-            </template>
-          </div>
-          <p v-if="step.poseMode !== 'off'" class="hint">
-            A pose draft is rendered with this step's model from a detection-friendly prompt
-            (plain background, photo rendering; supports any framing and multiple subjects), the
-            skeleton is extracted with DWPose, and the main generation follows it via ControlNet.
-            The ControlNet weights are selected in the generation model's settings (Models panel).
-            Strength below ~1.0 lets the prompt override the pose. If no pose can be extracted,
-            the step fails rather than continuing.
-          </p>
+          <p v-if="!lorasForStep(si).length" class="hint">No LoRAs registered for this model's architecture — see the Components page.</p>
         </div>
 
       </template>
@@ -260,6 +249,32 @@
             <input type="number" v-model.number="step.cfgScale" step="0.5" :placeholder="archDefault(si, 'cfgScale')">
           </label>
         </div>
+        <label v-if="showNegative(si)">Negative prompt <span class="hint">(blank = the model's default)</span>
+          <textarea v-model="step.negativePrompt" rows="2" :placeholder="archDefault(si, 'negativePrompt')"></textarea>
+        </label>
+        <!-- LoRAs -->
+        <div class="review-block" v-if="archCap(si, 'lora')">
+          <strong>LoRAs</strong>
+          <div v-for="(l, li) in step.loras" :key="li" class="row" style="margin-top:6px">
+            <label>Always-on LoRA
+              <select v-model="l.name">
+                <option value="">— select —</option>
+                <option v-for="lr in lorasForStep(si)" :key="lr.filename" :value="lr.filename">{{ lr.label }} ({{ lr.filename }})</option>
+              </select>
+            </label>
+            <label>Weight
+              <input type="number" v-model.number="l.weight" min="0" max="2" step="0.05">
+            </label>
+            <button
+              class="small danger"
+              style="flex:0 0 auto; min-width:0; align-self:flex-end; margin-bottom:15px"
+              @click="step.loras.splice(li, 1)"
+            >Remove</button>
+          </div>
+          <button class="small secondary" style="margin-top:6px" @click="step.loras.push({ name: '', weight: 1.0 })">+ Add always-on LoRA</button>
+          <p v-if="!lorasForStep(si).length" class="hint">No LoRAs registered for this model's architecture — see the Components page.</p>
+        </div>
+
         <p class="hint">
           Video step is always last — no review loop; use ↻ Redo on the run view to roll extra takes.
           Leave width/height blank to match the input image's aspect ratio (fitted to the model's
@@ -304,7 +319,10 @@
 
 <script setup>
 import { reactive, computed, watch, ref, onMounted } from 'vue';
-import { saveWorkflow, deleteWorkflow, loadLoras } from '../stores/config.js';
+import { SOURCE_LABELS, SIZE_LABELS } from '../picture.js';
+import ControlNetCards from './ControlNetCards.vue';
+import { controlFromDef, controlToDef, fitsArch, sizeProblem, sameKindFor } from '../controls.js';
+import { componentState, scanComponents, saveWorkflow, deleteWorkflow, loadLoras } from '../stores/config.js';
 
 const props = defineProps({
   workflowId: { type: String, default: null },
@@ -320,12 +338,8 @@ const upscaleModels = computed(() => {
   return Array.isArray(list) ? list : [];
 });
 
-const controlNetModels = computed(() => {
-  const list = props.assets?.comfyui?.controlNets;
-  return Array.isArray(list) ? list : [];
-});
-
 const loraRegistry = ref({});
+onMounted(() => scanComponents().catch(() => {}));
 onMounted(async () => { loraRegistry.value = await loadLoras().catch(() => ({})); });
 
 function lorasForStep(si) {
@@ -333,16 +347,16 @@ function lorasForStep(si) {
   return Object.values(loraRegistry.value).filter(l => l.architecture === arch);
 }
 
-function blankGenerateStep() {
+// A step after the first builds on the one before it unless told otherwise.
+function blankGenerateStep(later = false) {
   return {
     type: 'generate',
-    modelId: '', width: '', height: '', steps: '', cfgScale: '', guidance: '',
+    modelId: '', sizeFrom: 'auto', width: '', height: '', steps: '', cfgScale: '', guidance: '',
     sampler: '', scheduler: '', negativePrompt: '', refinerSwitchAt: '',
     maxIterations: '', humanReview: false, gracePeriod: '',
-    imageMode: 'txt2img', imageDenoise: '', imageStrength: '', imageEndPercent: '',
-    visionNotes: false,
+    imageMode: later ? 'init-image' : 'txt2img', pictureSource: '', imageDenoise: '', adapterModel: '', adapterWeight: '',
     loras: [], llmLoras: false,
-    poseMode: 'off', cnStrength: 1.0,
+    controls: [], swapped: '',
   };
 }
 
@@ -358,15 +372,15 @@ function blankUpscaleStep() {
 function blankVideoStep() {
   return {
     type: 'video',
-    modelId: '', width: '', height: '', duration: '', fps: '', steps: '', guidance: '', cfgScale: '',
+    modelId: '', width: '', height: '', duration: '', fps: '', steps: '', guidance: '', cfgScale: '', negativePrompt: '',
+    loras: [],
   };
 }
 
 // Resolve the effective fps for a video step (entered value → arch default → 24)
 function effectiveFps(step) {
   if (step.fps !== '') return Number(step.fps);
-  const arch = props.config.models?.[step.modelId]?.architecture;
-  return props.archMeta[arch]?.defaults?.fps ?? 24;
+  return modelDefaults(step.modelId)?.fps ?? 24;
 }
 
 // Convert stored frames to display seconds (round to 1 decimal)
@@ -402,7 +416,7 @@ function stepFromDef(s) {
     const fps     = s.params?.fps ?? null;
     const frames  = s.params?.frames ?? null;
     const arch    = props.config.models?.[s.modelId]?.architecture;
-    const defFps  = props.archMeta[arch]?.defaults?.fps ?? 24;
+    const defFps  = modelDefaults(s.modelId)?.fps ?? 24;
     const duration = frames != null ? framesToSeconds(frames, fps ?? defFps) : '';
     return {
       type:     'video',
@@ -414,19 +428,20 @@ function stepFromDef(s) {
       steps:    s.params?.steps        ?? '',
       guidance: s.params?.guidance     ?? '',
       cfgScale: s.params?.cfgScale     ?? '',
+      negativePrompt: s.params?.negativePrompt ?? '',
+      loras:    (s.loras ?? []).map(l => ({ ...l })),
     };
   }
   // Unified image mode: chain strategy takes priority over reference strategy
   const chainMode    = s.chainStrategy?.mode;
-  const hasTileRef   = s.controlNet?.tile?.enabled;
-  const fallbackMode = hasTileRef ? 'tile'
-    : (s.referenceStrategy?.diffusion?.mode
-       ?? s.referenceStrategy?.diffusion?.many?.mode  // back-compat
-       ?? s.referenceStrategy?.diffusion?.one?.mode   // back-compat
-       ?? 'txt2img');
+  const fallbackMode = s.referenceStrategy?.diffusion?.mode
+    ?? s.referenceStrategy?.diffusion?.many?.mode  // back-compat
+    ?? s.referenceStrategy?.diffusion?.one?.mode   // back-compat
+    ?? 'txt2img';
   return {
     type:           'generate',
     modelId:        s.modelId              ?? '',
+    sizeFrom:       s.params?.width || s.params?.height ? 'fixed' : s.sizeFrom ?? 'auto',
     width:          s.params?.width        ?? '',
     height:         s.params?.height       ?? '',
     steps:          s.params?.steps        ?? '',
@@ -437,21 +452,22 @@ function stepFromDef(s) {
     negativePrompt: s.params?.negativePrompt ?? '',
     refinerSwitchAt: s.params?.refinerSwitchAt ?? '',
     imageMode:         chainMode ?? fallbackMode,
-    imageDenoise:      s.chainStrategy?.denoise
-                       ?? s.referenceStrategy?.diffusion?.denoise
-                       ?? s.referenceStrategy?.diffusion?.one?.denoise  // back-compat
-                       ?? s.referenceStrategy?.diffusion?.many?.denoise // back-compat
+    pictureSource:     s.pictureSource ?? '',
+    // A later step runs on its chain settings; the references' denoise is only a copy.
+    imageDenoise:      (s.chainStrategy ? s.chainStrategy.denoise
+                       : s.referenceStrategy?.diffusion?.denoise
+                       ?? s.referenceStrategy?.diffusion?.one?.denoise   // back-compat
+                       ?? s.referenceStrategy?.diffusion?.many?.denoise) // back-compat
                        ?? '',
-    imageStrength:     s.chainStrategy?.tileStrength ?? s.chainStrategy?.strength ?? s.controlNet?.tile?.strength ?? '',
-    imageEndPercent:   s.chainStrategy?.endPercent ?? '',
     maxIterations:   s.review?.maxIterations ?? '',
     humanReview:     s.review?.humanReview   ?? false,
     gracePeriod:     s.review?.gracePeriod   ?? '',
-    visionNotes:     s.referenceStrategy?.visionNotes ?? false,
     loras:           (s.loras ?? []).map(l => ({ ...l })),
     llmLoras:        s.llmLoras ?? false,
-    poseMode:        s.controlNet?.poseMode  ?? 'off',
-    cnStrength:      s.controlNet?.strength  ?? 1.0,
+    adapterModel:    s.adapter?.model  ?? '',
+    adapterWeight:   s.adapter?.weight ?? '',
+    controls:        (s.controls ?? []).map(controlFromDef),
+    swapped:         '',
   };
 }
 
@@ -469,23 +485,107 @@ function stepArch(si) {
   return modelId ? (props.config.models?.[modelId]?.architecture ?? '') : '';
 }
 
+// Arch defaults, adjusted for the model's weights (same rule as getDefaults in src/workflows)
+function modelDefaults(modelId) {
+  const m    = props.config.models?.[modelId];
+  const meta = props.archMeta[m?.architecture];
+  if (!meta) return null;
+  const file = m?.unetName || m?.checkpoint;
+  const hit  = file && meta.variants?.find(v => new RegExp(v.match, 'i').test(file));
+  return { ...meta.defaults, ...(hit ? hit.defaults : {}) };
+}
+
+function stepDefaults(si) { return modelDefaults(form.steps[si]?.modelId); }
+
 function archDefault(si, key) {
-  const arch = stepArch(si);
-  const d = arch ? props.archMeta[arch]?.defaults : null;
+  const d = stepDefaults(si);
   return d?.[key] != null ? String(d[key]) : 'default';
 }
 
 // Default clip length in seconds, derived from the arch's frames/fps defaults
 function archDefaultDuration(si) {
-  const d = props.archMeta[stepArch(si)]?.defaults;
+  const d = stepDefaults(si);
   return d?.frames && d?.fps ? String(framesToSeconds(d.frames, d.fps)) : 'default';
 }
 
-// MiniMax H3 lowers the default step count to the turbo LoRA's trained count
+// A turbo / distilled LoRA on the model lowers the default to its trained step count
 function videoStepsPlaceholder(si) {
   const m = props.config.models?.[form.steps[si]?.modelId];
-  if (m?.architecture === 'minimaxh3' && m?.distilledLoraName) return '8 (turbo)';
+  if (m?.distilledLoraName) {
+    if (m.architecture === 'minimaxh3') return `${/(\d+)[-_]?steps?/i.exec(m.distilledLoraName)?.[1] ?? 8} (turbo)`;
+    if (m.architecture === 'wanvideo')  return '4 (turbo)';
+    if (m.architecture === 'ltxvideo' && m.samplingMode !== 'full') return '8 (distilled)';
+  }
   return archDefault(si, 'steps');
+}
+
+// Which picture a later step works from: the previous result unless chosen otherwise.
+// Adapter takes both, where it can read more than one (same rules as src/lib/picture.js).
+function pictureOptions(si) {
+  const both = form.steps[si].imageMode === 'adapter' && !props.archMeta[stepArch(si)]?.singleAdapterImage;
+  return ['previous', 'reference', ...(both ? ['both'] : [])];
+}
+
+function pictureSource(si) {
+  const options = pictureOptions(si);
+  const chosen  = form.steps[si].pictureSource;
+  return options.includes(chosen) ? chosen : options.includes('both') ? 'both' : 'previous';
+}
+
+const sizeOptions = si => ['auto', 'fixed', 'picture', ...(si > 0 ? ['previous'] : []), 'default'];
+
+// Pictures come in any shape; what that does to the image depends on how they are used.
+function sizeHint(si) {
+  const step = form.steps[si];
+  if (step.imageMode === 'init-image') return 'The image keeps the shape of the picture it starts from. For an uploaded picture, width and height set how large it gets.';
+  const control = step.controls.some(c => c.model && !['draft', 'off'].includes(c.picture));
+  const other   = si > 0 ? "the previous step's result" : "the model's own size";
+  return {
+    auto:     control ? `Takes the shape of the ControlNet picture. Without one: ${other}.` : si > 0 ? "Takes the shape of the previous step's result." : "The model's own size. A ControlNet in this step gives it the shape of its picture.",
+    fixed:    control ? 'Pictures of another shape are fitted, see the ControlNets below. If you leave width or height blank, it follows from the shape of the picture.' : (si > 0 ? "If you leave width or height blank, it follows from the shape of the previous step's result." : 'Enter both.'),
+    picture:  "Takes the shape of the uploaded picture, also when only the LLM or an adapter looks at it. Without one: the model's own size.",
+    previous: "Takes the shape of the previous step's result. Pictures of another shape are fitted, see the ControlNets below.",
+    default:  'Always the size the model is made for. Pictures of another shape are fitted.',
+  }[step.sizeFrom];
+}
+
+const amountHint = si => ({
+  'init-image': ' A lower denoise keeps more of the picture.',
+  adapter:      ' The adapter copies its style or subject, not the layout.',
+}[form.steps[si].imageMode] ?? '');
+
+function pictureHint(si) {
+  const ignore = form.steps[si].imageMode === 'txt2img';
+  if (si === 0) return ignore ? 'Draws from the prompt. ControlNets below take their own pictures.' : 'Uses the picture you upload in the prompt bar. Without one it draws from the prompt only.' + amountHint(si);
+  if (ignore) return "This step does not build on the step before it: it draws from the prompt only. Pick a mode to pass the previous step's result on.";
+  const end = ' You can change this for a single session in the run view.';
+  return {
+    previous:  "Builds on the previous step's result. Uploaded pictures are not drawn from in this step.",
+    reference: "Goes back to your uploaded picture and skips the previous step's result. If you upload none, the previous result is used.",
+    both:      "Shows the model the previous step's result and your uploaded pictures together.",
+  }[pictureSource(si)] + amountHint(si) + end;
+}
+
+// Both are part of the LLM writing the prompt, so they need it switched on in Settings.
+const llmExtras = computed(() => props.config.llmExtras !== false && props.config.promptRefinement !== false);
+
+const adapterFile = si => props.archMeta[stepArch(si)]?.adapterFile ?? null;
+const adaptersFor = si => Object.values(componentState.adapters).filter(a => a.architecture === stepArch(si));
+
+// A step keeps its ControlNets and adapter when the model changes: files that do not fit the
+// new one are replaced with the same kind made for it.
+function onModelChange(si) {
+  const step  = form.steps[si];
+  const model = props.config.models?.[step.modelId];
+  const swaps = [];
+  for (const c of step.controls) {
+    const entry = componentState.controlNets[c.model];
+    if (!entry || (fitsArch(entry, model?.architecture, componentState.kinds) && !sizeProblem(entry, model))) continue;
+    const other = sameKindFor(entry, model, componentState);
+    if (other) { c.model = other.filename; c.preprocessor = ''; swaps.push(other.label); }
+  }
+  if (adapterFile(si) && !adaptersFor(si).some(a => a.filename === step.adapterModel)) step.adapterModel = adaptersFor(si)[0]?.filename ?? '';
+  step.swapped = swaps.length ? `Changed to the files for this model: ${swaps.join(', ')}.` : '';
 }
 
 function archCap(si, name) {
@@ -510,7 +610,7 @@ function insertBeforeVideo(step) {
   if (vi === -1) form.steps.push(step);
   else           form.steps.splice(vi, 0, step);
 }
-function addGenerateStep() { insertBeforeVideo(blankGenerateStep()); }
+function addGenerateStep() { insertBeforeVideo(blankGenerateStep(form.steps.some(s => s.type !== 'video'))); }
 function addUpscaleStep()  { insertBeforeVideo(blankUpscaleStep()); }
 function addVideoStep()    { form.steps.push(blankVideoStep()); }
 function removeStep(si)    { form.steps.splice(si, 1); }
@@ -522,6 +622,12 @@ const videoModels = computed(() =>
     .filter(([, m]) => props.archMeta[m.architecture]?.videoArch)
     .map(([id, m]) => ({ id, label: m.label || id }))
 );
+
+// The step's always-on LoRAs as saved: { loras } or nothing.
+function lorasOut(s) {
+  const loras = (s.loras ?? []).filter(l => l.name).map(l => ({ name: l.name, weight: Number(l.weight) || 1.0 }));
+  return loras.length ? { loras } : {};
+}
 
 async function save() {
   if (!form.label.trim()) return alert('Enter a name for this workflow.');
@@ -538,6 +644,15 @@ async function save() {
   }
   if (form.steps.some(s => s.type === 'video' && !s.modelId)) {
     return alert('Select a video model for the video step.');
+  }
+  for (const [si, s] of form.steps.entries()) {
+    if (s.type !== 'generate' || !archCap(si, 'controlNet')) continue;
+    for (const c of s.controls) {
+      if (!c.model) return alert(`Step ${si + 1}: pick a file for every ControlNet, or remove it.`);
+      const entry = componentState.controlNets[c.model];
+      if (entry && !fitsArch(entry, stepArch(si), componentState.kinds)) return alert(`Step ${si + 1}: "${entry.label}" does not work with this step's model. Pick another ControlNet or remove it.`);
+      if (c.picture === 'saved' && !c.image) return alert(`Step ${si + 1}: choose the picture for "${entry?.label ?? c.model}".`);
+    }
   }
   const videoIdx = form.steps.findIndex(s => s.type === 'video');
   if (videoIdx !== -1 && videoIdx !== form.steps.length - 1) {
@@ -586,46 +701,30 @@ async function save() {
           ...(s.steps    !== '' && { steps:    Number(s.steps) }),
           ...(s.guidance !== '' && { guidance: Number(s.guidance) }),
           ...(s.cfgScale !== '' && { cfgScale: Number(s.cfgScale) }),
+          ...(s.negativePrompt?.trim() && { negativePrompt: s.negativePrompt.trim() }),
         },
+        ...(capsForModel(s.modelId).lora && lorasOut(s)),
       };
     }
 
     const caps = capsForModel(s.modelId);
     // Fall back to txt2img if the chosen mode requires a capability the model lacks
-    const imageMode = (s.imageMode === 'adapter'    && !caps.adapter)            ? 'txt2img'
-                    : (s.imageMode === 'tile'        && !caps.tileControlNet)     ? 'txt2img'
-                    : (s.imageMode === 'structural'  && !caps.structuralControlNet) ? 'txt2img'
-                    : (s.imageMode || 'txt2img');
+    const imageMode = s.imageMode === 'adapter' && !caps.adapter ? 'txt2img' : (s.imageMode || 'txt2img');
+
+    const ownSize   = s.sizeFrom === 'fixed' || imageMode === 'init-image';
 
     // Chain strategy (only meaningful when not the first step)
     const chainStrategy = si > 0 ? {
       mode: imageMode,
-      ...((imageMode === 'init-image' || imageMode === 'tile') && s.imageDenoise !== '' && { denoise: Number(s.imageDenoise) }),
-      ...(imageMode === 'tile'       && s.imageStrength !== '' && { tileStrength:  Number(s.imageStrength) }),
-      ...(imageMode === 'structural' && s.imageStrength   !== '' && { strength:    Number(s.imageStrength) }),
-      ...(imageMode === 'structural' && s.imageEndPercent !== '' && { endPercent:  Number(s.imageEndPercent) }),
+      ...(imageMode === 'init-image' && s.imageDenoise !== '' && { denoise: Number(s.imageDenoise) }),
     } : undefined;
-
-    // ControlNet: pose and/or tile-from-references
-    const controlNetOut = {};
-    if (caps.controlNet && s.poseMode !== 'off') {
-      controlNetOut.poseMode = s.poseMode;
-      controlNetOut.strength = Number(s.cnStrength) || 1.0;
-    }
-    if (caps.tileControlNet && imageMode === 'tile') {
-      controlNetOut.tile = {
-        enabled: true,
-        ...(s.imageStrength !== '' && { strength: Number(s.imageStrength) }),
-        ...(s.imageDenoise  !== '' && { denoise:  Number(s.imageDenoise) }),
-      };
-    }
 
     return {
       type:    'generate',
       modelId: s.modelId,
       params: {
-        ...(s.width          !== '' && { width:          Number(s.width) }),
-        ...(s.height         !== '' && { height:         Number(s.height) }),
+        ...(ownSize && s.width  !== '' && { width:       Number(s.width) }),
+        ...(ownSize && s.height !== '' && { height:      Number(s.height) }),
         ...(s.steps          !== '' && { steps:          Number(s.steps) }),
         ...(s.cfgScale       !== '' && { cfgScale:       Number(s.cfgScale) }),
         ...(s.guidance       !== '' && { guidance:       Number(s.guidance) }),
@@ -634,19 +733,22 @@ async function save() {
         ...(s.negativePrompt       && { negativePrompt:  s.negativePrompt }),
         ...(s.refinerSwitchAt !== '' && { refinerSwitchAt: Number(s.refinerSwitchAt) }),
       },
+      ...(!ownSize && s.sizeFrom !== 'auto' && { sizeFrom: s.sizeFrom }),
       ...(chainStrategy && { chainStrategy }),
+      ...(si > 0 && imageMode !== 'txt2img' && { pictureSource: pictureSource(si) }),
       review,
       referenceStrategy: {
-        visionNotes: s.visionNotes,
         diffusion: {
-          // tile/structural use CN nodes rather than diffusion routing; record as txt2img
-          mode: (imageMode === 'tile' || imageMode === 'structural') ? 'txt2img' : imageMode,
+          mode: imageMode,
           ...(imageMode === 'init-image' && { denoise: Number(s.imageDenoise) || 0.6 }),
         },
       },
-      ...(caps.lora && s.loras.some(l => l.name) && { loras: s.loras.filter(l => l.name).map(l => ({ name: l.name, weight: Number(l.weight) || 1.0 })) }),
+      ...(caps.lora && lorasOut(s)),
       llmLoras: caps.lora ? s.llmLoras : false,
-      ...(Object.keys(controlNetOut).length && { controlNet: controlNetOut }),
+      ...(imageMode === 'adapter' && s.adapterModel && adapterFile(si) && { adapter: {
+        model: s.adapterModel, ...(s.adapterWeight !== '' && { weight: Number(s.adapterWeight) }),
+      } }),
+      ...(caps.controlNet && s.controls.length && { controls: s.controls.map(controlToDef) }),
     };
   });
 

@@ -29,11 +29,11 @@ function draftPrompt(poseDescription) {
 
 const DRAFT_NEGATIVE = 'cropped limbs, out of frame, anime, cartoon, illustration, flat shading';
 
-function buildPoseGraph(poseModelConfig, poseDescription, { width, height }) {
+function buildPoseGraph(poseModelConfig, poseDescription, { width, height, seed }) {
   const { workflow } = buildArchWorkflow(poseModelConfig, {
     positivePrompt: draftPrompt(poseDescription),
     negativePrompt: DRAFT_NEGATIVE,
-    width, height,
+    width, height, seed,
   });
 
   const saveEntry = Object.entries(workflow).find(([, n]) => n.class_type === 'SaveImage');
@@ -60,12 +60,12 @@ function buildPoseGraph(poseModelConfig, poseDescription, { width, height }) {
 // imageUrl the app-relative URL for the UI. Throws a human-readable Error on
 // any failure — a workflow that asked for a pose must not silently continue
 // without one, so callers let these errors fail the step.
-async function generatePose({ cfg, poseModelConfig, poseDescription, width, height, onProgress, signal }) {
+async function generatePose({ cfg, poseModelConfig, poseDescription, width, height, seed, onProgress, signal }) {
   if (!await comfyui.hasNode(DWPOSE_NODE)) {
     throw new Error(`Pose generation failed: ${DWPOSE_NODE} node not found — install comfyui_controlnet_aux`);
   }
 
-  const graph = buildPoseGraph(poseModelConfig, poseDescription, { width, height });
+  const graph = buildPoseGraph(poseModelConfig, poseDescription, { width, height, seed });
   const { images } = await comfyui.generate(graph, onProgress, null, { signal });
   if (!images.length) throw new Error('Pose generation failed: draft run produced no image');
 

@@ -56,9 +56,10 @@
         @changed="onConfigChanged"
       />
 
-      <LorasPanel
-        v-else-if="activeView === 'loras'"
+      <ComponentsPanel
+        v-else-if="activeView === 'components'"
         :arch-meta="configState.archMeta"
+        :assets="configState.assets"
       />
 
       <QueuePanel
@@ -90,7 +91,7 @@ import SystemPanel     from './components/SystemPanel.vue';
 import RunSection      from './components/RunSection.vue';
 import WorkflowsPanel  from './components/WorkflowsPanel.vue';
 import ModelsPanel     from './components/ModelsPanel.vue';
-import LorasPanel      from './components/LorasPanel.vue';
+import ComponentsPanel from './components/ComponentsPanel.vue';
 import HistoryPanel    from './components/HistoryPanel.vue';
 import SettingsPanel   from './components/SettingsPanel.vue';
 import QueuePanel      from './components/QueuePanel.vue';
@@ -100,10 +101,11 @@ import { genState, startGeneration, continueSession, loadSession, clearSession, 
 
 // ── Routing: the URL hash mirrors the current view (and loaded session) so a
 // refresh lands back where you were — #/history, #/generate/<sessionId>, …
-const VIEWS = ['generate', 'queue', 'workflows', 'models', 'loras', 'history', 'system', 'settings'];
+const VIEWS = ['generate', 'queue', 'workflows', 'models', 'components', 'history', 'system', 'settings'];
 function parseHash() {
   const m = location.hash.match(/^#\/([a-z]+)(?:\/([^/?#]+))?/);
-  return { view: VIEWS.includes(m?.[1]) ? m[1] : 'generate', sessionId: m?.[2] ?? null };
+  const name = m?.[1] === 'loras' ? 'components' : m?.[1]; // the page's old name
+  return { view: VIEWS.includes(name) ? name : 'generate', sessionId: m?.[2] ?? null };
 }
 const initialRoute = parseHash();
 const activeView   = ref(initialRoute.view);
@@ -148,9 +150,9 @@ async function onGenerate(prompt, references) {
   await startGeneration(prompt, references);
 }
 
-async function onContinue(sessionId, references) {
+async function onContinue(sessionId) {
   activeView.value = 'generate';
-  await continueSession(sessionId, references);
+  await continueSession(sessionId);
 }
 
 async function onLoadSession(sessionId) {

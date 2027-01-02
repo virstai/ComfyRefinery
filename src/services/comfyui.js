@@ -3,6 +3,7 @@
 const { v4: uuidv4 } = require('uuid');
 const WebSocket = require('ws');
 const config = require('./config');
+const { withComfy } = require('./modelHandoff');
 const { usesMultiGpuNodes, PROBE_NODE } = require('../workflows/lib/devicePlacement');
 
 const baseUrl = () => config.load().comfyuiUrl;
@@ -12,7 +13,11 @@ const wsUrl   = () => baseUrl().replace(/^http/, 'ws');
 
 // opts.signal — AbortSignal; aborting rejects the wait with Error('Stopped')
 // so a killed pipeline never sits on a ComfyUI job that will not report back.
-async function generate(workflow, onProgress, onPreview, opts = {}) {
+function generate(workflow, onProgress, onPreview, opts = {}) {
+  return withComfy(config.load(), () => runImageJob(workflow, onProgress, onPreview, opts), opts.signal);
+}
+
+async function runImageJob(workflow, onProgress, onPreview, opts) {
   const clientId = uuidv4();
   const promptId = await queuePrompt(workflow, clientId);
   await waitForCompletion(promptId, clientId, onProgress, onPreview, opts.signal);
@@ -185,11 +190,19 @@ async function getOutputImages(promptId) {
   const data = await res.json();
   const entry = data[promptId];
   if (!entry) throw new Error('No history entry for prompt');
+  // Previews (type 'temp') are the control maps the graph extracted, keyed by node id.
   const images = [];
-  for (const out of Object.values(entry.outputs || {})) {
-    if (out.images) images.push(...out.images);
+  const maps   = {};
+  const poses  = {}; // people DWPose read, by node id
+  for (const [nodeId, out] of Object.entries(entry.outputs || {})) {
+    for (const img of out.images ?? []) {
+      if (img.type === 'temp') maps[nodeId] = img; else images.push(img);
+    }
+    if (out.openpose_json?.[0]) {
+      try { poses[nodeId] = JSON.parse(out.openpose_json[0])[0]?.people ?? []; } catch { /* not readable */ }
+    }
   }
-  return { images };
+  return { images, maps, poses };
 }
 
 async function getOutputVideos(promptId) {
@@ -223,7 +236,11 @@ async function getOutputVideos(promptId) {
 // thrown on NaN audio samples) — ComfyUI keeps the outputs of nodes that
 // finished, so on an execution error we hand back whatever video was written
 // with the error as a warning rather than losing a half-hour take.
-async function generateVideo(workflow, onProgress, opts = {}) {
+function generateVideo(workflow, onProgress, opts = {}) {
+  return withComfy(config.load(), () => runVideoJob(workflow, onProgress, opts), opts.signal);
+}
+
+async function runVideoJob(workflow, onProgress, opts) {
   const clientId = uuidv4();
   const promptId = await queuePrompt(workflow, clientId);
   try {
@@ -258,24 +275,27 @@ function listLoras() {
   return fetchInputList('LoraLoader', 'lora_name');
 }
 
-// Safetensors header metadata for a lora file (ComfyUI /view_metadata endpoint).
+// Safetensors header metadata for a file in a models folder (ComfyUI /view_metadata endpoint).
 // Returns null when the endpoint or file is unavailable.
-async function getLoraMetadata(filename) {
+async function getMetadata(folder, filename) {
   try {
-    const res = await fetch(`${baseUrl()}/view_metadata/loras?filename=${encodeURIComponent(filename)}`);
+    const res = await fetch(`${baseUrl()}/view_metadata/${folder}?filename=${encodeURIComponent(filename)}`);
     if (!res.ok) return null;
     return await res.json();
   } catch { return null; }
 }
 
-// Whether a node class is installed (used to detect optional custom node packs).
-async function hasNode(nodeType) {
+const getLoraMetadata = filename => getMetadata('loras', filename);
+
+// Whether a node class is installed; null when ComfyUI cannot be asked.
+async function nodeState(nodeType) {
   try {
     const res = await fetch(`${baseUrl()}/object_info/${nodeType}`);
-    if (!res.ok) return false;
-    return !!(await res.json())?.[nodeType];
-  } catch { return false; }
+    return res.ok ? !!(await res.json())?.[nodeType] : null;
+  } catch { return null; }
 }
+// Used to detect optional custom node packs.
+const hasNode = async nodeType => (await nodeState(nodeType)) === true;
 
 // Devices ComfyUI's process can see. Only GPUs exposed to that process show up
 // (HIP_VISIBLE_DEVICES / CUDA_VISIBLE_DEVICES / --cuda-device), so a card that
@@ -300,13 +320,18 @@ async function getSystemStats() {
   return res.json();
 }
 
-// { nodeClass: pythonModule } for every node ComfyUI has loaded — core nodes
+// Every node ComfyUI has loaded. index: { nodeClass: pythonModule } — core nodes
 // come from "nodes" / "comfy_extras.*", custom packs from "custom_nodes.<pack>".
-async function getNodeIndex() {
+// requiredInputs: { nodeClass: [input names] }.
+async function getNodeInfo() {
   const res = await fetch(`${baseUrl()}/object_info`);
   if (!res.ok) throw new Error(`ComfyUI object_info error ${res.status}`);
   const all = await res.json();
-  return Object.fromEntries(Object.entries(all).map(([name, info]) => [name, info?.python_module ?? 'unknown']));
+  const entries = Object.entries(all);
+  return {
+    index:          Object.fromEntries(entries.map(([name, info]) => [name, info?.python_module ?? 'unknown'])),
+    requiredInputs: Object.fromEntries(entries.map(([name, info]) => [name, Object.keys(info?.input?.required ?? {})])),
+  };
 }
 
 async function getAssets() {
@@ -314,7 +339,7 @@ async function getAssets() {
   // POST /api/models/refresh exists in ComfyUI 0.3+; silently ignored on older builds.
   await fetch(`${baseUrl()}/api/models/refresh`, { method: 'POST' }).catch(() => {});
 
-  const [checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets, devices, multiGpu] = await Promise.allSettled([
+  const [checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets, modelPatches, latentUpscaleModels, devices, multiGpu] = await Promise.allSettled([
     fetchInputList('CheckpointLoaderSimple', 'ckpt_name'),
     fetchInputList('VAELoader',              'vae_name'),
     fetchInputList('CLIPLoader',             'clip_name'),
@@ -325,11 +350,13 @@ async function getAssets() {
     fetchInputList('StyleModelLoader',       'style_model_name'),
     fetchInputList('LoraLoader',             'lora_name'),
     fetchInputList('ControlNetLoader',       'control_net_name'),
+    fetchInputList('ModelPatchLoader',       'name'),
+    fetchInputList('LatentUpscaleModelLoader', 'model_name'),   // LTX spatial upscalers
       getDevices(),
     hasNode(PROBE_NODE),
   ]);
 
-  const all = [checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets];
+  const all = [checkpoints, vaes, clips, unets, upscaleModels, ipAdapterModels, clipVisionModels, reduxModels, loras, controlNets, modelPatches, latentUpscaleModels];
   return {
     checkpoints:      checkpoints.status      === 'fulfilled' ? checkpoints.value      : [],
     vaes:             vaes.status             === 'fulfilled' ? vaes.value             : [],
@@ -341,6 +368,8 @@ async function getAssets() {
     reduxModels:      reduxModels.status      === 'fulfilled' ? reduxModels.value      : [],
     loras:            loras.status            === 'fulfilled' ? loras.value            : [],
     controlNets:      controlNets.status      === 'fulfilled' ? controlNets.value      : [],
+    latentUpscaleModels: latentUpscaleModels.status === 'fulfilled' ? latentUpscaleModels.value : [],
+    modelPatches:     modelPatches.status     === 'fulfilled' ? modelPatches.value     : [],
     devices:          devices.status          === 'fulfilled' ? devices.value          : [],
     multiGpu:         multiGpu.status         === 'fulfilled' ? !!multiGpu.value       : false,
     errors: all.filter(r => r.status === 'rejected').map(r => r.reason.message),
@@ -362,4 +391,4 @@ async function interrupt() {
   try { await fetch(`${baseUrl()}/interrupt`, { method: 'POST' }); } catch { /* best effort */ }
 }
 
-module.exports = { generate, generateVideo, getOutputVideos, getAssets, getDevices, getSystemStats, getNodeIndex, fetchInputList, listLoras, getLoraMetadata, hasNode, uploadImage, interrupt };
+module.exports = { generate, generateVideo, getOutputVideos, getAssets, getDevices, getSystemStats, getNodeInfo, fetchInputList, listLoras, getMetadata, getLoraMetadata, hasNode, nodeState, uploadImage, interrupt };

@@ -3,14 +3,13 @@
 A workflow orchestration layer on top of ComfyUI. Describe what you want, pick a
 **Workflow**, and ComfyRefinery iterates: build prompt → generate → AI reviews →
 optionally pause for human review → repeat until accepted. Workflows are reusable,
-configurable chains of steps (generate → upscale → video → …) that accumulate a learned
-**skill** — a short prompt-engineering guide the LLM uses to improve over time.
+configurable chains of steps (generate → upscale → video → …), and each model builds up a
+**skill** — a short prompt-engineering guide the LLM improves over time.
 
 The prompt builder runs as a tool-calling **agent**: based on the step's settings it can
 pick **LoRAs** from a registry (auto-detected per architecture, with trigger words and
-descriptions you curate) and request a **pose ControlNet** guide — a draft image is
-rendered from a pose description, a skeleton is extracted with DWPose, and the main
-generation follows it.
+descriptions you curate) and ask for a **pose**: a draft is rendered from a pose
+description, its pose is read, and the real image follows it through a ControlNet.
 
 All LLM features are individually optional. With all four disabled ComfyRefinery acts
 as a pure ComfyUI frontend with structured workflows — no LLM server required.
@@ -19,8 +18,9 @@ as a pure ComfyUI frontend with structured workflows — no LLM server required.
 
 ## Prerequisites
 
-- **Node.js** 18+
-- **ComfyUI** running with at least one model loaded
+- **Node.js** 22.19 or newer
+- **ComfyUI** running, with the files for at least one model installed. Use a recent version: this release
+  was checked against ComfyUI 0.50, and older ones may lack nodes that some architectures need
 - **An OpenAI-compatible LLM** with vision support *(optional)* — Ollama (`gemma4:31b`,
   `llava:13b`), LM Studio, OpenAI, vLLM, or any server that speaks
   `/v1/chat/completions`. Required only when one or more LLM features are enabled.
@@ -35,17 +35,14 @@ what you need for the archs you actually use.
 
 | Pack | Repo | Required for | Archs |
 |---|---|---|---|
-| **ComfyUI_IPAdapter_plus** | [cubiq/ComfyUI_IPAdapter_plus](https://github.com/cubiq/ComfyUI_IPAdapter_plus) | Adapter reference mode (IPAdapter) | SD 1.5, SDXL |
-| **comfyui_controlnet_aux** | [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) | Pose ControlNet (DWPose skeleton extractor) and structural ControlNet preprocessors (MiDaS depth, HED, lineart, canny) | SD 1.5, SDXL, Anima |
-| **ComfyUI-Anima-LLLite** | [kohya-ss/ComfyUI-Anima-LLLite](https://github.com/kohya-ss/ComfyUI-Anima-LLLite) | Pose ControlNet on Anima via the LLLite format (`AnimaLLLiteApply` node — no pip deps) | Anima |
-| **comfyui-anima-ipadapter** | [Wenaka2004/comfyui-anima-ipadapter](https://github.com/Wenaka2004/comfyui-anima-ipadapter) | Adapter reference mode on Anima *(weights not yet publicly released)* | Anima |
-| **RES4LYF** | [ClownsharkBatwing/RES4LYF](https://github.com/ClownsharkBatwing/RES4LYF) | `er_sde` sampler for Anima *(may already be in your ComfyUI build — check samplers list first)* | Anima |
-| **ComfyUI-CogVideoXWrapper** | [kijai/ComfyUI-CogVideoXWrapper](https://github.com/kijai/ComfyUI-CogVideoXWrapper) | CogVideoX — required, auto-downloads models on first use; also needs `diffusers>=0.30.1` | CogVideoX |
-| **ComfyUI-LTXVideo** | [Lightricks/ComfyUI-LTXVideo](https://github.com/Lightricks/ComfyUI-LTXVideo) | LTX-Video advanced features (`LTXVAddGuide` for I2V, `LTX2LoraLoaderAdvanced` for distilled LoRA) — all nodes used by ComfyRefinery are built into recent ComfyUI builds; install this pack only if nodes are missing | LTX-Video |
-| **ComfyUI-GGUF** | [city96/ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF) | Quantised GGUF model variants for LTX-Video | LTX-Video |
-| **ComfyUI-HunyuanVideoWrapper** | [kijai/ComfyUI-HunyuanVideoWrapper](https://github.com/kijai/ComfyUI-HunyuanVideoWrapper) | HunyuanVideo on older ComfyUI builds — native support is built-in on current ComfyUI | HunyuanVideo |
+| **ComfyUI_IPAdapter_plus** | [cubiq/ComfyUI_IPAdapter_plus](https://github.com/cubiq/ComfyUI_IPAdapter_plus) | Reference adapter (IPAdapter) | SD 1.5, SDXL |
+| **comfyui_controlnet_aux** | [Fannovel16/comfyui_controlnet_aux](https://github.com/Fannovel16/comfyui_controlnet_aux) | Turning photos and drawings into ControlNet maps (depth, soft edges, line art, scribble, canny, pose) | SD 1.5, SDXL, Anima, Z-Image |
+| **anima_control_lora** | [Claquasse/Anima-Control-Pose](https://huggingface.co/Claquasse/Anima-Control-Pose/tree/main/comfyui) | Pose ControlNet "Anima Control Pose" | Anima |
+| **ComfyUI-Anima_IP-Adapter** | [LuciferTC9527/ComfyUI-Anima_IP-Adapter](https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter) | Reference adapter on Anima | Anima |
+| **ComfyUI-MultiGPU** | [pollockjj/ComfyUI-MultiGPU](https://github.com/pollockjj/ComfyUI-MultiGPU) | Device placement: load text encoders or VAEs on another GPU or the CPU (model settings) | All |
 
-**No custom nodes required:** Flux.1, Flux 2, SD 3 / 3.5, ChromaHD, WanVideo.
+Every architecture generates on ComfyUI's built-in nodes alone; the packs above are only for the
+optional features listed.
 
 ### Special model files
 
@@ -54,12 +51,16 @@ categories:
 
 | Model | File(s) | Folder | Used for |
 |---|---|---|---|
-| **DWPose detectors** | `yolox_l.onnx`, `dw-ll_ucoco_384.onnx` | Auto-downloaded by `comfyui_controlnet_aux` | Person detection + keypoint extraction for pose pre-pass (SD 1.5, SDXL, Anima) |
-| **Anima-LLLite weights** | e.g. `anima-lllite-pose-1.safetensors` | `models/controlnet/` | Anima pose ControlNet — from [kohya-ss/Anima-LLLite](https://huggingface.co/kohya-ss/Anima-LLLite) |
-| **Illustrious XL structural CNs** | `illustriousXLv0.1_depth_midas_fp16.safetensors`, `illustriousXLv0.1_Softedge_fp16.safetensors` | `models/controlnet/` | Structural ControlNet on Illustrious XL checkpoints — from [MIC-Lab/illustriousXLv0.1_controlnet](https://huggingface.co/MIC-Lab/illustriousXLv0.1_controlnet); use eps-trained CNs with eps checkpoints |
-| **Flux Redux** | `flux1-redux-dev.safetensors` + `sigclip_vision_patch14_384.safetensors` | `models/style_models/`, `models/clip_vision/` | Adapter reference mode on Flux.1 |
-| **WanVideo CLIP Vision** | `sigclip_vision_patch14_384.safetensors` | `models/clip_vision/` | Image-to-video conditioning on WanVideo 14B I2V |
-| **HunyuanVideo CLIP Vision** | `llava_llama3_vision.safetensors` | `models/clip_vision/` | Image-to-video conditioning on HunyuanVideo I2V |
+| **DWPose detectors** | `yolox_l.onnx`, `dw-ll_ucoco_384.onnx` | Auto-downloaded by `comfyui_controlnet_aux` | Reading a pose from a picture or draft |
+| **Anima-LLLite weights** | e.g. `anima-lllite-any-test-like-v2.safetensors` | `models/model_patches/` | ControlNet on Anima — see [docs/arch/anima.md](docs/arch/anima.md#controlnet-lllite) |
+| **Illustrious XL ControlNets** | `illustriousXLv0.1_depth_midas_fp16.safetensors`, `illustriousXLv0.1_Softedge_fp16.safetensors` | `models/controlnet/` | ControlNet on Illustrious XL checkpoints — see [docs/arch/sdxl.md](docs/arch/sdxl.md#controlnet) |
+| **Flux Redux** | `flux1-redux-dev.safetensors` + `sigclip_vision_patch14_384.safetensors` | `models/style_models/`, `models/clip_vision/` | Reference adapter on Flux.1 |
+| **HunyuanVideo CLIP Vision** | `sigclip_vision_patch14_384.safetensors` (1.5) or `llava_llama3_vision.safetensors` (1.0) | `models/clip_vision/` | Image-to-video conditioning on HunyuanVideo |
+| **Anima Control Pose** | `anima_pose_preview2.safetensors` | `models/loras/` | Pose ControlNet on Anima — see [docs/arch/anima.md](docs/arch/anima.md#anima-control-pose) |
+| **Z-Image Fun ControlNet Union** | `Z-Image-Turbo-Fun-Controlnet-Union-2.1-lite-2602-8steps.safetensors` (Turbo) or `Z-Image-Fun-Controlnet-Union-2.1-lite.safetensors` (Base) | `models/model_patches/` | ControlNet on Z-Image — see [docs/arch/zimage.md](docs/arch/zimage.md) |
+| **Krea 2 style reference LoRA** | `krea2_style_reference.safetensors` | `models/loras/` | Reference adapter on Krea 2 — from [Comfy-Org/Krea-2](https://huggingface.co/Comfy-Org/Krea-2/tree/main/loras) |
+| **MOSS-Image edit LoRA** | `moss_image_edit_lora_rank_64_bf16.safetensors` | `models/loras/` | Reference adapter on MOSS-Image — see [docs/arch/mossimage.md](docs/arch/mossimage.md) |
+| **LTX-2.3 spatial upscaler** | `ltx-2.3-spatial-upscaler-x2-1.1.safetensors` | `models/latent_upscale_models/` | Two-stage sampling on LTX-Video — see [docs/arch/ltxvideo.md](docs/arch/ltxvideo.md) |
 
 See each architecture's guide in [`docs/arch/`](docs/arch/) for exact filenames, download
 links, and step-by-step setup instructions.
@@ -129,10 +130,17 @@ Open **Models** (⊞) and click **Add model**:
    | CLIP / text encoder | `models/clip/` or `models/text_encoders/` |
    | IP-Adapter | `models/ipadapter/` |
    | CLIP Vision | `models/clip_vision/` |
-   | ControlNet model (pose or tile) | `models/controlnet/` |
+   | ControlNet model (SD 1.5, SDXL) | `models/controlnet/` |
+   | ControlNet model (Anima, Z-Image) | `models/model_patches/` |
+   | LoRA | `models/loras/` |
+   | Redux style model (Flux.1) | `models/style_models/` |
    | Upscale model | `models/upscale_models/` |
+   | Spatial upscaler (LTX-Video) | `models/latent_upscale_models/` |
 
 3. Give the model a label and save.
+
+The **System** page shows which architectures your ComfyUI can run and which optional node packs are
+installed. Check it first if a model fails to start.
 
 ### Step 3 — Add a Workflow
 
@@ -140,14 +148,24 @@ Open **Workflows** (▶) and click **Add workflow**:
 
 1. Add a **generate step** and select the Model you just created.
 2. Configure resolution, sampler, and scheduler.
-3. Under **Image inputs**, configure how reference images and (for step 2+) the
-   previous step's output are used — init-image, adapter, tile ControlNet, or ignored.
+3. Under **Image inputs**, choose whether the step draws from a picture. Add **ControlNets** and
+   **LoRAs** if you want them. All of this is optional and can be changed later.
 4. Optionally add an **upscale** or **video** step after the generate step.
 5. Click **Use** to make it the active workflow.
 
+### Optional — Components
+
+The **Components** page (✦) lists the files that go with a model instead of belonging to it:
+**ControlNets**, **Adapters**, **LoRAs** and **Upscalers**. You pick them in the steps of a workflow, so
+switching a step to another model keeps its setup; files that don't fit the new model are replaced with the
+same kind made for it where there is one. Press **Rescan** after adding files to ComfyUI.
+
+Each file is described from its name and metadata: which architecture it is for, and for a ControlNet what it
+follows. Correct that on this page if a file is not recognised.
+
 ### Optional — LoRAs
 
-Open **LoRAs** (✦) and click **Rescan ComfyUI** to discover LoRA files. Each entry's
+Open **Components → LoRAs** and click **Rescan ComfyUI** to discover LoRA files. Each entry's
 architecture is auto-detected from its training metadata where possible; assign it
 manually otherwise (untagged LoRAs are never offered to the LLM). Add trigger words and
 a description — the LLM uses these to decide when a LoRA helps.
@@ -155,57 +173,104 @@ a description — the LLM uses these to decide when a LoRA helps.
 In a workflow generate step you can then pin **always-on LoRAs** (e.g. turbo LoRAs —
 remember to set the step's Steps/CFG to the LoRA's recommended values) and/or enable
 **LLM may add LoRAs**, which lets the prompt-builder agent apply catalog LoRAs per
-prompt. LLM LoRA selection requires the **Vision guidance & LoRA selection** LLM feature
+prompt. LLM LoRA selection requires the **LLM guidance & LoRA selection** LLM feature
 to be enabled.
 
 LoRAs are supported on every image architecture (SD 1.5, SDXL, SD3, Flux, Flux 2,
-ChromaHD, Anima, Z-Image, Krea 2) — the LoRA chain is injected right after the model loader.
+Chroma, Anima, Z-Image, Krea 2, MOSS-Image) and on LTX-Video and MiniMax H3 video steps
+(always-on LoRAs only).
 
-### Optional — Pose ControlNet
+### Optional — ControlNets
 
-Supported on **SD 1.5**, **SDXL**, and **Anima**. Select the ControlNet weights in the
-**model's** settings, then set a workflow step's **Pose mode** to `auto` (the LLM
-decides per prompt) or `always`. A pose draft is rendered with the step's model from a
-detection-friendly pose description, DWPose extracts the skeleton, and the main generation
-follows it. If no pose can be extracted, the step fails rather than generating without
-pose control. Strength below ~1.0 lets the prompt override the pose.
+A ControlNet makes the image follow a picture, such as its pose, depth or outlines, while the prompt decides
+what is drawn and in which style. Supported on **SD 1.5**, **SDXL**, **Anima** and **Z-Image**.
 
-- **SD 1.5 / SDXL** use standard ComfyUI `ControlNetLoader` + `ControlNetApplyAdvanced`
-  nodes (no custom nodes) — requires a matching OpenPose ControlNet model in
-  `models/controlnet/` and `comfyui_controlnet_aux` for the DWPose extractor.
-- **Anima** uses the LLLite variant (`AnimaLLLiteApply`) — see the in-app Anima setup
-  guide for the required custom node packs and weights.
+1. Put the file in ComfyUI: `models/controlnet/` for SD 1.5 and SDXL, `models/model_patches/` for Anima and
+   Z-Image. Each [model guide](docs/arch/) says which files to get.
+2. Press **Rescan** under **Components → ControlNets**.
+3. In the workflow's generate step, press **+ Add ControlNet** and pick the file. Add as many as you need.
+4. Choose the **Picture it follows**:
 
-**Anima IP-Adapter** is implemented but currently **disabled**: the adapter weights
-are not yet publicly released. The "Adapter conditioning" reference mode is therefore
-not offered for Anima steps; it will be re-enabled once the weights ship.
+| Picture it follows | What happens |
+|---|---|
+| **Uploaded picture** (default) | A box named after the ControlNet waits next to the prompt, e.g. **Pose** or **Depth**. Without a picture the ControlNet is skipped and the image shows a warning |
+| **Previous step's result** | Keeps the layout of the step before, for example to redraw it with another model in another style |
+| **This step's start image** | Follows the picture an img2img step starts from. This is what tile ControlNets need |
+| **Picture saved in the workflow** | The same picture every time, without uploading it again |
+| **No picture: pose from the prompt** | No picture needed: a quick draft is rendered from the prompt, its pose is read, and the real image follows it. For every image, or only when the LLM asks for it. If no person is found in the draft, the step stops with an error |
 
-### Optional — Image input modes
+Photos and drawings are turned into the map the ControlNet reads, which needs `comfyui_controlnet_aux`. Maps you
+made yourself are used as they are. **Strength** sets how firmly the picture is followed, and **End at** the part of
+the steps it is active for. In a step that also starts from a picture (img2img), that picture already fixes most of
+the layout, so a ControlNet changes less. Open an image to see the maps it followed.
 
-Each generate step has an **Image inputs** section controlling how external images
-influence generation. The same modes apply to both the previous step's output (step 2+)
-and user-uploaded references.
+### Pictures of different sizes
 
-- **Init-image (img2img)** — denoises at a configurable strength. Simple, but loses
-  detail at any denoise value.
-- **Adapter** — feeds via IPAdapter / Redux / ReferenceLatent as a style reference.
-  No denoising, but less spatially faithful.
-- **Tile ControlNet** — the source image guides generation via tile ControlNet while
-  the model renders from noise. Supported on **SD 1.5** and **SDXL**. Requires a tile
-  ControlNet model in `models/controlnet/` (set in the model's settings). Strength
-  defaults to 0.5.
-- **Structural ControlNet** — extracts a depth map or edge map from the source via an
-  inline preprocessor node, then uses it as ControlNet guidance while the model runs as
-  pure txt2img (no init image). The target model contributes all pixel-level aesthetic;
-  only the composition is borrowed from the source. Ideal for cross-model chaining (e.g.
-  Flux 2 Klein provides layout fidelity → Illustrious SDXL applies anime style).
-  Supported on **SD 1.5** and **SDXL**. Requires a structural ControlNet model and
-  `comfyui_controlnet_aux`.
-- **Ignore** — image is dropped; the step generates from scratch.
+Pictures can have any size and shape. There is no need to crop them or add bars yourself.
 
-For user-uploaded references, the same modes are available, plus an LLM vision guidance
-checkbox (sends reference images to the LLM for prompt building — requires the Vision
-guidance & LoRA selection feature to be enabled).
+**Image size** in the step decides the shape of the image:
+
+| Image size | The image takes |
+|---|---|
+| **Automatic** | the shape of the ControlNet picture, else that of the previous step's result, else the model's own size. This gives the best match |
+| **Fixed width and height** | the size you enter |
+| **Shape of the uploaded picture** | the shape of your picture, also when only the LLM or an adapter looks at it |
+| **Shape of the previous step's result** | the shape of the step before, whatever the ControlNet pictures look like |
+| **The model's own size** | the size the model is made for |
+
+Shapes are always drawn at the model's usual number of pixels. **Img2img** keeps the shape of the picture it starts from.
+
+**If the picture has another shape** on a ControlNet decides what happens when the two still differ:
+
+- **Keep the whole picture** is the default. A pose or line art has nothing drawn beside it. A depth map carries on at
+  the edges, as black bars would be drawn as walls. With a lot of added space that can show as stripes, and you get a
+  warning.
+- **Fill the image, cut off the edges** is the default for tile. A large cut gives a warning.
+- **Stretch it to fit** distorts the picture, and what is drawn from it.
+
+Both can also be changed between runs, under the step in the run view. Open an image to see its size, every picture it
+used and what was done to it. SD 1.5, SDXL and Flux adapters look at a square, so they get a copy with the sides filled
+in; everything else gets your picture as it is.
+
+### Optional — Drawing from a picture
+
+Separately from ControlNets, each generate step has an **Image inputs** section. **Draw from a picture** sets how:
+
+- **None (prompt only)** — on a later step this breaks the chain, and the editor says so.
+- **Start from the picture (img2img)** — keeps the picture and changes it by the **Denoise** amount.
+- **Reference adapter (style, subject)** — takes over the look or subject rather than the layout, via IPAdapter, Redux,
+  ReferenceLatent or a reference LoRA. Pick the **Adapter file** in the step where the model needs one.
+
+Steps after the first also have **Picture to use**:
+
+| Picture to use | What the step builds on |
+|---|---|
+| **Previous step's result** (default) | The chain: each step feeds the next. Uploaded pictures are not drawn from here |
+| **Uploaded picture** | Your picture again, skipping the previous result. Without an upload, the previous result is used and the image shows a warning |
+| **Both** (reference adapter only, its default) | The previous result and your uploaded pictures together. Not on Anima, whose adapter reads one picture |
+
+### What each picture is used for
+
+Pictures you add in the prompt bar show what they are used for in the active workflow. Click one to change it. Only the
+uses the workflow and your settings have are listed: no ControlNets without one in the workflow, and no LLM guidance
+when it is off in Settings.
+
+| Use | What it does | Settings |
+|---|---|---|
+| **LLM guidance** | The LLM looks at it while writing the prompt of each generate step. Needs **LLM guidance & LoRA selection** in Settings | A note on what to take from it, e.g. "only the colours" |
+| **Reference adapter** | The model copies its style or subject, not the layout | Weight, where the adapter has one |
+| **Start image** | The image is drawn over it (img2img) | |
+| **Video input** | The video step animates it or uses it as a reference | |
+| **ControlNet: Pose, Depth, Lines, …** | That ControlNet follows it | Tick *This is already a pose skeleton* (or depth map, line art) to use a finished map as it is. Otherwise it is read as a photo or drawing and converted |
+
+One picture can have several uses, and each use can have its own picture. So a pose photo can steer only the pose
+while another picture sets the style. A picture added to a ControlNet's box is used for that ControlNet only.
+
+### Changing it between runs
+
+Each step in the run view shows its pictures and ControlNets. There you can change the picture, its denoise or a
+ControlNet's strength, or switch a ControlNet off. It applies to that session from the next ↻ Redo, ▶ From here or
+Continue; **Reset to workflow** undoes it. Click an image to see what it was **made from**.
 
 ### Step 4 — Generate
 
@@ -219,9 +284,32 @@ After a session finishes, each step keeps its results and can be revisited:
 - **↻ Redo** (step header) re-runs just that step, appending a new variant/take —
   earlier steps keep their outputs (e.g. keep the generated image, roll new video takes).
 - **▶ From here** re-runs a step *and everything after it*.
-- Click any variant and **Use as step output** (detail pane) to choose which one feeds
-  the next step on the following "From here" run; the effective variant shows an
-  `Output` badge. Navigate variants with the ‹ › arrows or arrow keys.
+- **Continue** makes more images in the same session: every step runs again, and the LLM takes
+  into account what was wrong with the earlier ones.
+- All three use the prompt and reference images shown in the prompt bar, so you can edit the
+  prompt or add a reference first. **Generate** starts a new session instead.
+- Click any variant to open it. **▶ Use for … step** runs the following steps with it right
+  away; **Mark as step output only** keeps it for the next "From here" run. The variant in
+  use shows an `Output` badge. Navigate variants with the ‹ › arrows or arrow keys.
+
+### Repeating an image: the seed
+
+The **Seed** field next to **Generate** is blank by default, which means a new random seed for
+every image. Type a number, or press **Keep last** (or **Use this seed** on any image), and every
+run, redo and continue uses that seed in all steps until you press **Random**.
+
+The same image needs the same seed, prompt, model and settings. The LLM words the prompt
+differently each time, so turn **Prompt refinement** off to repeat an image exactly. When a
+rejected image is retried with an unchanged prompt, the seed goes up by one, because the same
+seed would only give the same image again. The seed that was used is shown with each image.
+
+### Where the time goes
+
+Each step header shows how long it took, split into **LLM** (writing prompts and reviewing) and
+**ComfyUI** (pose guide and rendering), and the status bar shows the total. Click an image for
+its own times. All tries count; waiting for your review does not. Loading a model counts
+towards the side that loads it, and **switching** is the time spent unloading models or waiting
+for other work when *Unload models when switching* is on.
 
 ---
 
@@ -239,6 +327,31 @@ to override the HTTP listen port.
 | LLM base URL | `http://127.0.0.1:11434/v1` | OpenAI-compatible endpoint; unused when all LLM features are off |
 | API key | *(blank)* | Leave blank for Ollama / local servers |
 | LLM model | *(blank)* | Model name as your server exposes it; must support vision if image review or vision guidance is enabled |
+| Unload models when switching | on | Frees VRAM and RAM each time work moves between the LLM and ComfyUI, see below |
+
+### Sharing a GPU between the LLM and ComfyUI
+
+Both servers keep their models loaded after a request. With **Unload models when switching between the LLM
+and ComfyUI** on, ComfyRefinery:
+
+- asks the LLM server to unload its model before a ComfyUI job, and ComfyUI to free its models before an LLM call;
+- does so only when the work changes sides, so several jobs in a row load their models once;
+- lets running work on the other side finish first;
+- shows a warning and carries on if an unload fails.
+
+llama-swap, Ollama, LM Studio and Unsloth are recognised automatically, and only the configured LLM model is unloaded.
+For another server, set its unload request under **Custom unload call**; without one, only ComfyUI is freed.
+The API key is sent with a custom call when its URL is on the LLM server.
+Nothing is unloaded when the LLM is a hosted API.
+
+**Unsloth** needs two things:
+
+- **Switch model by request** turned on in its API settings (it is off by default). Otherwise Unsloth does not
+  load the model again after an unload, so ComfyRefinery leaves it loaded and shows a warning.
+- an API key with full access. An *inference only* key can chat but not unload.
+
+Models reload after every switch, which takes time. Turn the setting off when the LLM and ComfyUI run on
+separate GPUs or machines.
 
 ### Review
 
@@ -261,17 +374,17 @@ removes the LLM from the generation loop entirely — only ComfyUI is needed.
 
 | Feature | Default | What it does when enabled |
 |---|---|---|
-| **Prompt refinement** | on | The LLM rewrites the user's prompt using the workflow skill before each generate. When off, the raw prompt is passed directly to ComfyUI with no modification. |
-| **Image review** | on | After each generation the LLM reviews the image and returns a verdict. Rejected iterations retry with a refined prompt. When off, every generation auto-accepts on the first attempt. |
-| **Skill refinement** | on | After each session the LLM synthesises a skill — a compact prompt-engineering guide — from accept/reject history. Future prompts are built using this guide. When off, the architecture's built-in default skill is used and no updates are written. |
-| **Vision guidance & LoRA selection** | on | The LLM receives reference images for compositional guidance, and can select LoRAs from the registry via tool calling. When off, references are only used for diffusion (adapter/init-image/tile), and LoRA selection falls back to always-on LoRAs only. |
+| **Prompt refinement** | on | The LLM rewrites the user's prompt using the model's skill before each generate. When off, the raw prompt is passed directly to ComfyUI with no modification. |
+| **Image review** | on | After each generation the LLM reviews the image and returns a verdict. An answer without a clear verdict is asked for once more, then counts as a rejection. Rejected iterations retry with a refined prompt. When off, every generation auto-accepts on the first attempt. |
+| **Learn from results** | on | The LLM improves each model's skill — a compact prompt-engineering guide — from accepted and rejected images. When off, every model uses its architecture's built-in default skill and no updates are written. |
+| **LLM guidance & LoRA selection** | on | The LLM receives reference images for compositional guidance, and can select LoRAs from the registry via tool calling. When off, references are only used to draw from (ControlNet, adapter, img2img), and LoRA selection falls back to always-on LoRAs only. |
 
 **Typical combinations:**
 
 - **All on** — full AI loop: prompt built from skill, image reviewed and retried, skill
   learned over time, LoRAs and references inform the prompt.
 - **Prompt refinement off** — raw user prompt goes to ComfyUI as-is; review still runs
-  (different seed on retry), skill still updated.
+  (a different seed on each retry), skill still updated.
 - **Image review off** — one generation per step, auto-accepted; no LLM review calls.
   Fastest mode when you trust the prompt.
 - **All off** — ComfyUI-only mode. No LLM server required. Prompts pass through
@@ -281,8 +394,8 @@ removes the LLM from the generation loop entirely — only ComfyUI is needed.
 
 When the AI accepts an iteration the result is held for a configurable window. During
 this time a **Refuse** button appears, letting you reject without restarting. After the
-timer the session completes normally. You can also refuse after the session ends — open
-the iteration modal and use **Continue session** to keep iterating.
+timer the session completes normally. You can also refuse after the session ends: click the
+image, press **Refuse acceptance**, then **Continue** to keep iterating.
 
 ---
 
@@ -290,30 +403,35 @@ the iteration modal and use **Continue session** to keep iterating.
 
 ### Image
 
-| Key | Name | Loader | LoRA | Adapter | Pose CN | Tile CN | Structural CN |
-|---|---|---|---|---|---|---|---|
-| `sd15` | SD 1.5 / SD 2.x | Checkpoint + optional external VAE | ✓ | IPAdapter | ✓ | ✓ | ✓ |
-| `sdxl` | SDXL | Checkpoint + optional VAE + optional refiner | ✓ | IPAdapter | ✓ | ✓ | ✓ |
-| `flux` | Flux.1 | Checkpoint, or split (UNet + CLIP-L + T5-XXL + VAE) | ✓ | Redux | — | — | — |
-| `flux2` | Flux 2 (Dev / Klein) | Split only (UNet + CLIP/Mistral or Qwen-3 + VAE) | ✓ | ReferenceLatent | — | — | — |
-| `sd3` | SD 3 / SD 3.5 | Checkpoint + optional external VAE | ✓ | — | — | — | — |
-| `chroma` | ChromaHD | Split only (UNet + T5 encoder + VAE); standard ComfyUI nodes | ✓ | — | — | — | — |
-| `anima` | Anima | Split only (UNet + CLIP/Qwen-3 + Qwen-Image VAE); needs `er_sde` sampler | ✓ | — ¹ | LLLite ² | — | — |
-| `zimage` | Z-Image | Split only (UNet + CLIP/Qwen-3 4B + VAE); standard ComfyUI nodes | ✓ | — | — | — | — |
-| `krea2` | Krea 2 | Split only (UNet + CLIP/Qwen3-VL-4B + Qwen-Image VAE); standard ComfyUI nodes | ✓ | — ³ | — | — | — |
+| Key | Name | Loader | LoRA | Adapter | ControlNet |
+|---|---|---|---|---|---|
+| `sd15` | SD 1.5 / SD 2.x | Checkpoint + optional external VAE | ✓ | IPAdapter | ✓ |
+| `sdxl` | SDXL | Checkpoint + optional VAE + optional refiner | ✓ | IPAdapter | ✓ |
+| `flux` | Flux.1 | Checkpoint, or split (UNet + CLIP-L + T5-XXL + VAE) | ✓ | Redux | — |
+| `flux2` | Flux 2 (Dev / Klein) | Split only (UNet + CLIP/Mistral or Qwen-3 + VAE) | ✓ | ReferenceLatent | — |
+| `sd3` | SD 3 / SD 3.5 | Checkpoint + optional external VAE | ✓ | — | — |
+| `chroma` | Chroma1-HD | Split only (UNet + T5 encoder + VAE); standard ComfyUI nodes | ✓ | — | — |
+| `anima` | Anima | Split only (UNet + CLIP/Qwen-3 + Qwen-Image VAE) | ✓ | IP-Adapter ¹ | LLLite ², Control Pose ⁵ |
+| `zimage` | Z-Image | Split only (UNet + CLIP/Qwen-3 4B + VAE); standard ComfyUI nodes | ✓ | — | Fun Union ² |
+| `krea2` | Krea 2 | Split only (UNet + CLIP/Qwen3-VL-4B + Qwen-Image VAE); standard ComfyUI nodes | ✓ | Style LoRA ³ | — |
+| `mossimage` | MOSS-Image | Split only (UNet + CLIP/Qwen3.5-9B + FLUX.2 small VAE); native ComfyUI ≥ 0.42 nodes | ✓ | Edit LoRA ⁴ | — |
 
-¹ Anima IP-Adapter is implemented but disabled — weights not yet publicly released.  
-² Anima pose ControlNet uses `AnimaLLLiteApply` (kohya-ss/ComfyUI-Anima-LLLite) rather than standard `ControlNetApplyAdvanced`; requires DWPose via comfyui_controlnet_aux for skeleton extraction.  
-Structural CN: extracts depth/edges from a previous step's output as structure-only guidance while the model generates pure txt2img — used for cross-model style transfer (e.g. Flux 2 Klein → Illustrious SDXL). Requires comfyui_controlnet_aux preprocessor nodes and a matching ControlNet model.  
-³ Krea 2 has native reference-latent conditioning in ComfyUI core, but it's not wired up in ComfyRefinery yet — see [docs/arch/krea2.md](docs/arch/krea2.md).
+¹ Uses the first reference image only; requires ComfyUI-Anima_IP-Adapter.  
+² Model patches in `models/model_patches/` rather than standard ControlNets.  
+³ Up to three style references through the official style reference LoRA set on the model — see [docs/arch/krea2.md](docs/arch/krea2.md).  
+⁴ MOSS-Image references go through the official edit LoRA (`TextEncodeMOSSImageEdit`, ComfyUI ≥ 0.43) set on the model — see [docs/arch/mossimage.md](docs/arch/mossimage.md).  
+⁵ Anima Control Pose: a LoRA in `models/loras/` with its own node — see [docs/arch/anima.md](docs/arch/anima.md#anima-control-pose).
+
+Step defaults follow the model file where it matters: Turbo, Schnell, Klein, Raw and similar files get the
+steps and CFG they were trained for, recognised by file name. The workflow editor shows the resulting
+values, and anything set on the step wins.
 
 ### Video
 
 Video architectures are used in **video steps** within a workflow. They generate a short
 clip from the final prompt text (T2V), the previous step's output image (I2V), or
-uploaded reference images (R2V, where supported). All video steps run LLM prompt
-refinement with a video-specific system prompt (motion, camera movement, scene dynamics)
-before submitting to ComfyUI. For I2V/R2V, the input image(s) are included in the LLM
+uploaded reference images (R2V, where supported). With **Prompt refinement** on, video
+steps use a video-specific system prompt (motion, camera movement, scene dynamics). For I2V/R2V, the input image(s) are included in the LLM
 prompt to guide motion description. Duration is set in seconds in the workflow editor
 and converted to frames automatically. When the step's width/height are left blank,
 I2V runs match the input image's aspect ratio (fitted to the model's pixel budget) —
@@ -321,15 +439,15 @@ so a portrait generate step chains into a portrait video.
 
 | Key | Name | Loader | Audio |
 |---|---|---|---|
-| `wanvideo` | WanVideo (Wan 2.2) | Split (UNet × 2 + CLIP/T5 + VAE) | — |
-| `hunyuanvideo` | HunyuanVideo | Split (UNet + CLIP/T5 + VAE) | — |
-| `ltxvideo` | LTX-Video / LTX-Video 2.3 AV | Checkpoint (`LTXAVTextEncoderLoader` for 2.3 AV: Gemma 3 12B + T5 from checkpoint) | ✓ ¹ |
-| `cogvideox` | CogVideoX | Checkpoint + VAE + CLIP | — |
+| `wanvideo` | WanVideo (Wan 2.2) | Split (UNet × 2 for 14B, × 1 for 5B + UMT5 + VAE); optional 4-step turbo LoRAs | — |
+| `hunyuanvideo` | HunyuanVideo 1.0 / 1.5 | Split (UNet + two text encoders + VAE) | — |
+| `ltxvideo` | LTX-Video 2.3 | Checkpoint + Gemma 3 12B; optional distilled LoRA + spatial upscaler (two-stage) | ✓ ¹ |
+| `cogvideox` | CogVideoX 1.5 | Split (UNet + T5-XXL + VAE); weights need `scripts/convert-cogvideox.js` | — |
 | `minimaxh3` | MiniMax H3 (Hailuo 3) | Split (UNet + Qwen3-VL-32B + video/audio VAEs) | ✓ ² |
 
-¹ LTX-Video 2.3 AV (`ltx-2.3-22b-dev-fp8.safetensors`) embeds an audio VAE in the same checkpoint — no additional download needed. Enable the **Generate audio** toggle in model settings. Output is a single MP4 with the audio track embedded. Requires a Gemma 3 12B text encoder (`gemma_3_12B_it_fp4_mixed.safetensors`) in `models/text_encoders/`; earlier LTX-Video models use a standard T5-XXL CLIP loader instead.
+¹ LTX-Video 2.3 carries its audio VAE inside the checkpoint. Enable the **Generate audio** toggle in model settings; the output is a single MP4 with sound. See [docs/arch/ltxvideo.md](docs/arch/ltxvideo.md).
 
-² MiniMax H3 generates native stereo audio in the same sampling pass — set the **Audio VAE file** in model settings (leave blank to skip audio). It is also the first architecture with reference-to-video: configure the optional **Ref2VA UNet file** and uploaded references route to `MiniMaxH3ReferenceToVideo` automatically, cited in the prompt as `<Picture 1>…<Picture N>`. Guidance-free (no negative prompt / CFG); optional 8-step (FL2VA) and 4-step (Ref2VA) turbo LoRAs. Requires ComfyUI ≥ 0.30.0 — see [docs/arch/minimaxh3.md](docs/arch/minimaxh3.md).
+² MiniMax H3 generates native stereo audio in the same sampling pass — set the **Audio VAE file** in model settings (leave blank to skip audio). It is also the first architecture with reference-to-video: configure the optional **Ref2VA UNet file** and uploaded references route to `MiniMaxH3ReferenceToVideo` automatically, cited in the prompt as `<Picture 1>…<Picture N>`. Guidance-free (no negative prompt / CFG); optional turbo LoRAs (8 or 4 steps). Requires ComfyUI ≥ 0.30.0 — see [docs/arch/minimaxh3.md](docs/arch/minimaxh3.md).
 
 ---
 
@@ -350,13 +468,6 @@ All endpoints under `/api`.
 
 **`POST /api/generate`** — start a new session using the active workflow.
 
-**`POST /api/generate/continue/:id`** — resume an existing session (full re-run).
-
-**`POST /api/generate/rerun/:id`** — partial re-run: body `{ "fromStep": 1, "toStep": 1 }`.
-Runs only steps `fromStep..toStep` (default `toStep` = last), chaining from the kept
-output of the step before `fromStep` (honoring any variant selection). Streams the same
-SSE events, replaying full history first.
-
 ```json
 {
   "prompt": "a cat on the moon",
@@ -364,6 +475,13 @@ SSE events, replaying full history first.
   "overrides": { "width": 1024, "height": 1024 }
 }
 ```
+
+**`POST /api/generate/continue/:id`** — resume an existing session (full re-run).
+
+**`POST /api/generate/rerun/:id`** — partial re-run: body `{ "fromStep": 1, "toStep": 1 }`.
+Runs only steps `fromStep..toStep` (default `toStep` = last), chaining from the kept
+output of the step before `fromStep` (honoring any variant selection). Streams the same
+SSE events, replaying full history first.
 
 **`POST /api/generate/run`** — full per-request control.
 
@@ -381,16 +499,37 @@ SSE events, replaying full history first.
 |---|---|---|
 | `prompt` | yes | Image description |
 | `workflowId` | no | Override active workflow |
-| `references` | no | Array of ComfyUI image refs `[{ filename, subfolder, type }]` |
-| `overrides` | no | Override generation params (`width`, `height`, `steps`, `sampler`, `scheduler`, `cfgScale`, `guidance`, `negativePrompt`, `seed`) — also accepts `maxIterations`, `humanReview`, `acceptanceGracePeriod` to override per-step review |
+| `references` | no | Array of ComfyUI image refs `[{ filename, subfolder, type }]`, see [References](#references) |
+| `overrides` | no | Override generation params (`width`, `height`, `steps`, `sampler`, `scheduler`, `cfgScale`, `guidance`, `negativePrompt`, `seed`: blank or -1 = random) — also accepts `maxIterations`, `humanReview`, `acceptanceGracePeriod` to override per-step review |
 | `humanReview` | no | Override human review for this request |
 | `acceptanceGracePeriod` | no | Override grace period in seconds |
 
-All three SSE endpoints emit:
+#### References
+
+`POST /api/references/upload` returns the refs to send. A reference can say what it is for:
+
+```json
+{
+  "filename": "pose_sq.png", "subfolder": "", "type": "input",
+  "original": { "filename": "pose.png", "subfolder": "", "type": "input" },
+  "uses": { "llm": false, "start": false, "adapter": false, "video": false, "controls": { "pose": "photo" } },
+  "weight": 0.8,
+  "note": "only the colours"
+}
+```
+
+- `uses.controls` maps a ControlNet box (`pose`, `depth`, `lines`, `tile`, `pose3d`, `regions`, `map`) to `"photo"`, which
+  is converted, or `"map"`, which is used as it is. `GET /api/sessions/workflows/:id/inputs` lists what a workflow takes.
+- Without `uses`, a reference is used for everything the workflow takes uploads for, and shown to the LLM unless the
+  step has `referenceStrategy.visionNotes: false`.
+- `original` is the picture as uploaded; `filename` is a square copy for IPAdapter and Redux.
+- `weight` is for the adapter and `note` for the LLM.
+
+The SSE endpoints emit:
 
 | Event | Payload |
 |---|---|
-| `session` | `{ id, prompt }` (or `{ id, resume: true }` when resuming) |
+| `session` | `{ id, prompt }` (plus `resume: true` when resuming) |
 | `step` | `{ index, type, label, total }` — start of each pipeline step |
 | `phase` | `{ step, phase, iteration }` — `prompt_building`, `posing`, `generating`, `reviewing` |
 | `token` | `{ step, iteration, phase, token }` — streaming LLM token |
@@ -398,17 +537,18 @@ All three SSE endpoints emit:
 | `progress` | `{ step, iteration, pct }` — ComfyUI progress 0–100 |
 | `preview` | `{ step, iteration, url }` — base64 data URL preview frame |
 | `image` | `{ step, iteration, url }` |
-| `video` | `{ step, iteration, url }` — final video URL for a video-step take |
+| `video` | `{ step, iteration, url, seed, timings }` — final video URL for a video-step take |
 | `pose` | `{ step, iteration, url }` — extracted pose skeleton image |
 | `warning` | `{ step, iteration, message }` — non-fatal issue (e.g. unknown LoRA dropped) |
-| `review` | `{ step, iteration, verdict, diagnosis, loras?, poseUsed? }` |
+| `review` | `{ step, iteration, verdict, diagnosis, timings, review?, seed?, loras?, poseUsed?, controlsUsed?, picturesUsed?, sizeUsed? }` — `review` is the reviewer's full answer; `controlsUsed` lists each ControlNet with its picture (`picture`, `fit` and how much was `cut`, left `empty` or `stretched`, in percent), strength and map; `picturesUsed` lists the other pictures (`use`: `llm`, `start` or `adapter`) and `sizeUsed` the size and what decided it; `timings` is in ms: `{ prompt?, pose?, generate?, review?, switching?, total }` |
 | `human_review` | `{ step, iteration, aiVerdict, aiDiagnosis }` |
 | `human_verdict` | `{ step, iteration, accepted, feedback }` |
 | `accepted_pending` | `{ step, iteration, gracePeriod, humanReview, maxIterations? }` |
 | `acceptance_refused` | `{ step, iteration }` |
-| `step_complete` | `{ step, imageUrl?, videoUrl?, accepted }` — step finished |
-| `done` | `{ accepted, imageUrl?, videoUrl?, sessionId, prompt, iterations }` |
-| `stopped` | `{ step }` — user-aborted; in-progress step cleared |
+| `step_complete` | `{ step, imageUrl?, videoUrl?, accepted, selectedIteration }` — step finished |
+| `done` | `{ accepted, imageUrl?, videoUrl?, sessionId, prompt, iterations, seed }` |
+| `stopped` | `{ step, keptIterations, selectedIteration }` — stopped by the user; images added by this run of the step are dropped |
+| `history` | `{ step, iteration, … }` — an earlier iteration, replayed when a session resumes |
 | `error` | `{ message }` |
 
 ### Human review
@@ -437,6 +577,25 @@ used. Safe on completed sessions.
 
 Picks which iteration (variant) of a step feeds downstream steps on the next partial
 re-run. Recomputes the step's output URLs; a fresh run of the step clears the selection.
+
+### Adding a video step and steering it
+
+**`POST /api/generate/sessions/:id/steps`** — adds a video step that animates an image of this
+session: `{ "type": "video", "modelId": "…", "inputFrom": 0, "iteration": 2, "steering": "slow push-in" }`.
+Returns `{ "stepIndex": 1 }`; run it with `/rerun`.
+
+**`PUT /api/generate/sessions/:id/steps/:index/steering`** — `{ "steering": "…" }` sets the notes for a
+video step's next take; empty clears them.
+
+### Choosing a step's picture for one session
+
+**`PUT /api/generate/sessions/:id/steps/:index/picture`** — `{ "source": "reference", "amount": 0.4 }`
+sets what a generate step works from (`previous`, `reference` or `both`) and its denoise for this
+session's next runs. `{ "control": 0, "source": "upload", "strength": 0.7 }` does the same for one of the step's
+ControlNets (`upload`, `previous`, `start`, `saved`, `draft` or `off`). An empty body goes back to the workflow's settings. In a workflow the
+same choice is the step's `pictureSource`.
+
+`/continue` and `/rerun` also accept `prompt` and `references` to replace the session's own.
 
 ### Kill a running generation
 
@@ -491,31 +650,57 @@ GET    /api/sessions/assets
 GET    /api/sessions/loras          # LoRA registry
 POST   /api/sessions/loras/scan     # sync registry against ComfyUI's lora list
 PUT    /api/sessions/loras          # update one entry ({ filename, ...fields } in body)
+
+GET    /api/sessions/components       # ControlNet and adapter registries
+POST   /api/sessions/components/scan  # sync them against ComfyUI's lists
+PUT    /api/sessions/components       # update one entry ({ type, filename, ...fields } in body)
+GET    /api/sessions/workflows/:id/inputs  # what uploaded pictures can be used for
 ```
 
 ### Skills
 
-Each workflow accumulates a **skill**: a prompt-engineering guide the LLM uses when
-building prompts, plus optional enforce rules (style mandates) and a blacklist (words
-stripped from all generated prompts). The skill is re-synthesised automatically after
-every session using accept/reject history (when skill refinement is enabled).
+Each model has a **skill**: the prompt-engineering guide the LLM follows when building
+prompts. There is always one in use, and the model's page shows which:
 
-**`GET /api/sessions/skills/:workflowId`**
+- **Built-in default** — every architecture ships with one. New models start here.
+- **Learned skill** — replaces the default once the LLM has written a better one. The first
+  automatic update comes at the end of a session once 10 images have been accepted or
+  rejected, and each version then needs 10 more before the next. You can
+  switch back to an earlier version (up to five are kept) or to the default.
 
-**`PATCH /api/sessions/skills/:workflowId/notes`**
+To change a skill right away, write a note on the model's page and press **Update skill now**;
+this works on a new model too. **Lock updates** keeps the current skill as it is. Video models
+do not collect results, so they only change through notes.
+
+A model can also have enforce rules (style mandates) and a blacklist (words stripped from all
+generated prompts).
+
+**`GET /api/sessions/skills/:modelId`**
+
+**`PATCH /api/sessions/skills/:modelId/notes`**
 
 ```json
 { "notes": [ { "id": "…", "type": "enforce", "text": "Always use Danbooru tags", "enabled": true, "auto": false } ] }
 ```
 
-**`POST /api/sessions/skills/:workflowId/refresh`**
+**`POST /api/sessions/skills/:modelId/refresh`**
 
 ```json
-{ "note": "This workflow only produces anime — never attempt photorealistic prompts." }
+{ "note": "This model only produces anime — never attempt photorealistic prompts." }
 ```
 
 Triggers an immediate re-synthesis. Use the optional `note` to correct wrong lessons the
-model has learned; it takes priority over inferred patterns. Returns the updated skill record.
+model has learned; it takes priority over inferred patterns. Returns the
+skill record plus `refresh`: `{ "updated": true }`, or `{ "updated": false, "reason": … }` with
+`too_few` (under 10 results and no note) or `reverted` (the last version did worse, so the
+previous one is active again and locked). A locked skill returns an error.
+
+```
+PATCH  /api/sessions/skills/:modelId/lock                        { "locked": true }
+POST   /api/sessions/skills/:modelId/reset                       # back to the built-in default
+POST   /api/sessions/skills/:modelId/versions/:versionId/activate
+DELETE /api/sessions/skills/:modelId/versions/:versionId
+```
 
 ---
 
@@ -561,12 +746,12 @@ with open('output.png', 'wb') as f:
 ### Notes
 - The acceptance grace period applies to SDAPI sessions; the browser UI (via the
   broadcast stream) shows the result and a refuse button while it is active.
-- `cfg_scale` is forwarded as both `guidance` and `cfgScale`; each architecture uses
-  whichever applies.
+- `cfg_scale` sets each step's main strength value: `guidance` on architectures that have that
+  field (Flux, Flux 2, Chroma), `cfgScale` on the rest.
 - `POST /sdapi/v1/img2img`: `init_images` are forwarded to the LLM as vision context
   when vision guidance is enabled. They are also uploaded to ComfyUI and used as
-  diffusion references when the active workflow step is configured for `adapter` or
-  `init-image` mode. `denoising_strength` maps to `denoise` in `init-image` mode.
+  diffusion references when a step of the active workflow is configured for `adapter` or
+  `init-image` mode, or has a ControlNet that follows an uploaded picture. `denoising_strength` maps to `denoise` in `init-image` mode.
 
 ---
 
@@ -576,11 +761,14 @@ with open('output.png', 'wb') as f:
 data/
   config.json       global settings, model registry, workflow registry
   sessions/         one JSON file per session
-  skills/           one JSON file per workflow id (skill + notes + outcomes)
+  skills/           one JSON file per model id (skill versions + outcomes)
 ```
 
-Each `skills/<workflowId>.json` contains:
-- **`skill`** — prompt-engineering guide (e.g. preferred tag format, things to avoid)
-- **`notes`** — enforce rules and blacklist words; each has an `enabled` toggle and an
-  `auto` flag (LLM-generated vs user-created)
-- **`outcomes`** — running accept/reject counts used to synthesise the skill
+Each `skills/<modelId>.json` contains:
+- **`versions`** — learned skill texts with their accept/reject counts (`outcomes`). A version
+  with `skill: null` only counts results for the built-in default
+- **`activeVersionId`** — the version in use; `null` means the built-in default
+- **`skillLocked`** — whether updates are paused
+
+Enforce rules and blacklist words are stored with the model in `config.json` (`notes`); each has
+an `enabled` toggle and an `auto` flag (LLM-generated vs user-created).

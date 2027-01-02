@@ -1,6 +1,7 @@
 'use strict';
 
 const comfyui  = require('../services/comfyui');
+const { REVIEW_FORMAT } = require('../lib/parsers');
 const { buildWorkflow: buildArchWorkflow, getDefaults } = require('../workflows');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -28,6 +29,8 @@ async function fetchAndUpload(ctx) {
   return comfyui.uploadImage(buffer, filename);
 }
 
+const SAMPLERS = new Set(['KSampler', 'KSamplerAdvanced', 'SamplerCustomAdvanced']);
+
 // Inject a LatentUpscaleBy node between VAEEncode output and KSampler(s).
 // Mutates the workflow object in-place.
 function injectLatentUpscale(workflow, scale) {
@@ -43,7 +46,7 @@ function injectLatentUpscale(workflow, scale) {
 
   for (const node of Object.values(workflow)) {
     if (
-      (node.class_type === 'KSampler' || node.class_type === 'KSamplerAdvanced') &&
+      SAMPLERS.has(node.class_type) &&
       Array.isArray(node.inputs.latent_image) &&
       node.inputs.latent_image[0] === vaeEncodeId
     ) {
@@ -92,9 +95,7 @@ function reviewMessages(stepDef, _prepareResult, ctx, imageBase64, previousItera
       role: 'system',
       content:
         `You are reviewing an upscaled image.${context} ${criteria}\n\n` +
-        `You must always end your response with exactly these two lines — no exceptions:\n` +
-        `VERDICT: ACCEPT or REJECT\n` +
-        `DIAGNOSIS: one sentence on the main issue (or "looks good")`,
+        REVIEW_FORMAT,
     },
     {
       role: 'user',
@@ -147,7 +148,7 @@ function buildHiresWorkflow(stepDef, prepareResult, ctx) {
   const modelConfig  = ctx.cfg.models?.[stepDef.modelId];
   if (!modelConfig) throw new Error(`Hires upscale: model "${stepDef.modelId}" not found in config`);
 
-  const archDefaults = getDefaults(modelConfig.architecture);
+  const archDefaults = getDefaults(modelConfig.architecture, modelConfig);
   const params = {
     ...archDefaults,
     ...modelConfig,

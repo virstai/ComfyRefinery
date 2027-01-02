@@ -23,9 +23,8 @@
 
 const express  = require('express');
 const router   = express.Router();
-const sharp    = require('sharp');
 const config   = require('../services/config');
-const comfyui  = require('../services/comfyui');
+const { uploadReference } = require('../services/referenceUpload');
 const queue    = require('../services/queue');
 const { Agent, fetch: undicicFetch } = require('undici');
 
@@ -37,18 +36,6 @@ const { Agent, fetch: undicicFetch } = require('undici');
 // different internal undici copy that rejects npm undici Agents).
 const longPollAgent = new Agent({ headersTimeout: 0, bodyTimeout: 0 });
 const longFetch = (url, opts) => undicicFetch(url, { ...opts, dispatcher: longPollAgent });
-
-async function padToSquare(buffer) {
-  const { width, height } = await sharp(buffer).metadata();
-  if (width === height) return buffer;
-  const size = Math.max(width, height);
-  const left = Math.floor((size - width)  / 2);
-  const top  = Math.floor((size - height) / 2);
-  return sharp(buffer)
-    .extend({ top, bottom: size - height - top, left, right: size - width - left,
-              background: { r: 0, g: 0, b: 0, alpha: 1 } })
-    .toBuffer();
-}
 
 // ── Progress state (module-level; one active job at a time) ──────────────────
 
@@ -166,7 +153,7 @@ async function fetchBase64(host, imageUrl) {
 
 async function handleGenerationRequest(req, res) {
   const cfg = config.load();
-  if (!cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured.' });
+  if (config.needsLlm(cfg) && !cfg.llmModel) return res.status(400).json({ error: 'No LLM model configured.' });
 
   const {
     prompt            = '',
@@ -206,7 +193,7 @@ async function handleGenerationRequest(req, res) {
   if (steps    != null) overrides.steps    = Number(steps);
   if (width    != null) overrides.width    = Number(width);
   if (height   != null) overrides.height   = Number(height);
-  if (cfg_scale != null) { overrides.guidance = Number(cfg_scale); overrides.cfgScale = Number(cfg_scale); }
+  if (cfg_scale != null) overrides.sdCfgScale = Number(cfg_scale);
 
   if (sampler_name) {
     const mapped = SAMPLER_MAP[sampler_name.toLowerCase()];
@@ -228,18 +215,18 @@ async function handleGenerationRequest(req, res) {
     const wf       = cfg.workflows?.[workflowId];
     const firstGen = (wf?.steps ?? []).find(s => s.type === 'generate');
     const diffMode = firstGen?.referenceStrategy?.diffusion?.mode;
-    if (diffMode === 'adapter' || diffMode === 'init-image') {
-      references = await Promise.all(rawImages.map(async (raw, i) => {
-        const buf = await padToSquare(Buffer.from(raw, 'base64'));
-        return comfyui.uploadImage(buf, `sdapi_ref_${i}.png`);
-      }));
+    const forControls = (wf?.steps ?? []).some(s => s.controls?.some(c => (c.picture ?? 'upload') === 'upload'));
+    if (diffMode === 'adapter' || diffMode === 'init-image' || forControls) {
+      references = await Promise.all(rawImages.map((raw, i) => uploadReference(Buffer.from(raw, 'base64'), `sdapi_ref_${i}.png`)));
       if (denoising_strength != null && diffMode === 'init-image') {
         overrides.denoise = Number(denoising_strength);
       }
     }
   }
 
-  const host  = req.headers.host;
+  // Self-calls go over loopback: the client's Host (e.g. host.docker.internal from a container) may not
+  // resolve on this machine.
+  const host  = `127.0.0.1:${req.socket.localPort}`;
   const total = Math.max(1, Number(batch_size)) * Math.max(1, Number(n_iter));
 
   const clientAC = new AbortController();
@@ -290,7 +277,7 @@ async function handleGenerationRequest(req, res) {
         }, { once: true });
 
         for (let i = 0; i < total; i++) {
-          const iterSeed      = seed !== -1 ? Number(seed) + i : undefined;
+          const iterSeed      = Number(seed ?? -1) >= 0 && seed !== '' ? Number(seed) + i : undefined;
           const iterOverrides = iterSeed != null ? { ...overrides, seed: iterSeed } : overrides;
 
           const runRes = await longFetch(`http://${host}/api/generate/run`, {
@@ -324,7 +311,7 @@ async function handleGenerationRequest(req, res) {
             images.push(await fetchBase64(host, runResult.imageUrl));
             lastImageUrl = runResult.imageUrl;
           }
-          seeds.push(iterSeed ?? -1);
+          seeds.push(runResult.seed ?? iterSeed ?? -1);
         }
 
         return { images, seeds, outputImageUrl: lastImageUrl };
@@ -347,7 +334,7 @@ async function handleGenerationRequest(req, res) {
     seed:         seeds[0] ?? -1,
     all_seeds:    seeds,
     steps:        overrides.steps    ?? null,
-    cfg_scale:    overrides.guidance ?? null,
+    cfg_scale:    overrides.sdCfgScale ?? null,
     width:        overrides.width    ?? null,
     height:       overrides.height   ?? null,
     sampler_name: sampler_name       ?? null,

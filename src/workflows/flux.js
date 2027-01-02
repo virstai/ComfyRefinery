@@ -41,7 +41,7 @@ function _buildGraph(nodes, p, seed, modelRef, clipRef, vaeRef) {
 
   const posId = nextId(); nodes[posId] = { class_type: "CLIPTextEncode", inputs: { text: p.positivePrompt, clip: clipRef } };
 
-  // img2img: swap EmptyLatentImage for LoadImage → VAEEncode; set denoise on BasicScheduler
+  // img2img: swap EmptySD3LatentImage for LoadImage → VAEEncode; set denoise on BasicScheduler
   const denoise = p.initImage ? (p.denoise ?? 0.6) : 1.0;
   let latentRef;
   if (p.initImage) {
@@ -52,7 +52,7 @@ function _buildGraph(nodes, p, seed, modelRef, clipRef, vaeRef) {
     const encId  = nextId(); nodes[encId]  = { class_type: "VAEEncode",        inputs: { pixels: [loadId, 0], vae: vaeRef } };
     latentRef = [encId, 0];
   } else {
-    const emptyId = nextId(); nodes[emptyId] = { class_type: "EmptyLatentImage", inputs: { width: p.width, height: p.height, batch_size: 1 } };
+    const emptyId = nextId(); nodes[emptyId] = { class_type: "EmptySD3LatentImage", inputs: { width: p.width, height: p.height, batch_size: 1 } };
     latentRef = [emptyId, 0];
   }
 
@@ -68,7 +68,7 @@ function _buildGraph(nodes, p, seed, modelRef, clipRef, vaeRef) {
       const imgPath = ref.subfolder ? `${ref.subfolder}/${ref.filename}` : ref.filename;
       const loadId  = nextId(); nodes[loadId]  = { class_type: "LoadImage",        inputs: { image: imgPath } };
       const encId   = nextId(); nodes[encId]   = { class_type: "CLIPVisionEncode", inputs: { clip_vision: [cvId, 0], image: [loadId, 0], crop: "center" } };
-      const applyId = nextId(); nodes[applyId] = { class_type: "StyleModelApply",  inputs: { conditioning: condRef, style_model: [smId, 0], clip_vision_output: [encId, 0] } };
+      const applyId = nextId(); nodes[applyId] = { class_type: "StyleModelApply",  inputs: { conditioning: condRef, style_model: [smId, 0], clip_vision_output: [encId, 0], strength: 1.0, strength_type: "multiply" } };
       condRef = [applyId, 0];
     }
   }
@@ -84,4 +84,9 @@ function _buildGraph(nodes, p, seed, modelRef, clipRef, vaeRef) {
   return nodes;
 }
 
-module.exports = { build, defaults };
+// Defaults that depend on the weights, matched on the model's file name (first match wins).
+const variants = [
+  { match: 'schnell', defaults: { steps: 4 } },
+];
+
+module.exports = { build, defaults, variants };

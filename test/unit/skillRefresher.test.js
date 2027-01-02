@@ -202,3 +202,19 @@ test('user-created notes are not overwritten by refresh', async () => {
   assert.equal(userNote.text, 'My manual rule');
   skillResponse = 'SKILL\nUse short descriptive tags.\n\nENFORCE\nAlways adapt to model style.\n\nBLACKLIST\nbad-word, another-word';
 });
+
+test('a note writes a first skill for a model with no skill file, starting from the default', async () => {
+  skillResponse = 'SKILL\nFirst learned text.';
+  const out = await refreshSkill('no-file-yet', 'New', 'anima', 'Always describe the lighting.');
+  assert.deepEqual(out, { updated: true });
+  const data = skills.get('no-file-yet');
+  assert.equal(data.versions.find(v => v.id === data.activeVersionId).skill, 'First learned text.');
+  assert.ok(lastReceivedMessages.at(-1).content.includes(skills.getDefaultSkill('anima')));
+});
+
+test('refreshSkill says why nothing was updated', async () => {
+  seedModel('few', 3, 1);
+  assert.deepEqual(await refreshSkill('few', 'Few', 'sd15'), { updated: false, reason: 'too_few' });
+  assert.deepEqual(await refreshSkill('never-used', 'N', 'sd15'), { updated: false, reason: 'too_few' });
+  assert.equal(skills.get('never-used'), null, 'no file is created without a note');
+});

@@ -321,6 +321,28 @@ test('POST /api/sessions/skills/test-sd15/refresh with correction note updates s
   assert.ok(actVer?.skill, 'should return updated skill data in active version');
 });
 
+test('skill routes always answer with the default skill and the minimum', async () => {
+  const call = async (method, p, body) => {
+    const res = await fetch(`${base()}/api/sessions/skills/test-sd15${p}`, {
+      method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+    });
+    assert.equal(res.status, 200);
+    const data = await res.json();
+    assert.ok(data.defaultSkill, `${method} ${p} keeps defaultSkill`);
+    assert.equal(data.minAttempts, 10);
+    assert.equal(data.autoLearns, true);
+    return data;
+  };
+  await call('GET', '');
+  await call('PATCH', '/lock', { locked: true });
+  await call('PATCH', '/lock', { locked: false });
+  const reset = await call('POST', '/reset');
+  assert.equal(reset.activeVersionId, null);
+  await call('POST', `/versions/${reset.versions.at(-1).id}/activate`);
+  const few = await call('POST', '/refresh', {});
+  assert.deepEqual(few.refresh, { updated: false, reason: 'too_few' });
+});
+
 test('POST /api/sessions/skills/unknown-model/refresh returns 404', async () => {
   const res = await fetch(`${base()}/api/sessions/skills/unknown-model/refresh`, {
     method:  'POST',

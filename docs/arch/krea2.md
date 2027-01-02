@@ -2,7 +2,7 @@
 
 **Architecture key:** `krea2`
 **Loading mode:** Split (UNETLoader + CLIPLoader + VAELoader) — no checkpoint file exists
-**Custom nodes required:** None, but requires a recent ComfyUI build with Krea 2 support (core, not a custom node pack)
+**Custom nodes required:** None — native ComfyUI nodes
 
 Krea 2 is a 12.9B-parameter single-stream diffusion transformer from Krea AI — a ground-up
 architecture, not a Flux derivative (it is unrelated to the earlier `FLUX.1-Krea-dev`
@@ -44,8 +44,9 @@ In the Models panel, create a new model with:
 - **Diffusion model (UNet):** `krea2_turbo_fp8_scaled.safetensors`
 - **CLIP / Text encoder:** `qwen3vl_4b_fp8_scaled.safetensors`
 - **VAE:** `qwen_image_vae.safetensors`
-- **CFG scale:** 1.0 for Turbo (recommended). Raise to 3.0–3.5 and swap in the Raw diffusion
-  model for higher-quality, non-distilled generation.
+- **Style reference LoRA:** *(optional)* `krea2_style_reference.safetensors`, for the reference adapter.
+- **Steps / CFG:** set on the workflow step. Defaults follow the file name: `raw` gives 52 steps at CFG 3.5,
+  anything else the Turbo values (8 steps, CFG 1).
 - **Negative prompt:** only has an effect above CFG 1.0 — see Known Limitations.
 
 ---
@@ -78,14 +79,20 @@ Recommended strength: 1.0.
 Supported. Use `referenceStrategy.diffusion.mode: "init-image"` in the workflow step. Default
 denoise is 0.6.
 
-### Adapter (reference images)
+### Adapter (style reference images)
 
-Not implemented in ComfyRefinery yet. Krea 2 does have native reference-latent conditioning in
-ComfyUI core (Flux-Kontext-style, via `TextEncodeQwenImageEditPlus` +
-`FluxKontextMultiReferenceLatentMethod`), but it requires a different sampler branch
-(`ModelSamplingFlux → CFGGuider → SamplerCustomAdvanced` instead of plain `KSampler`) and a
-community style-reference LoRA (`ostris/krea2_turbo_style_reference`) — out of scope for now.
-User-uploaded references still work for vision notes and img2img.
+Supported through the official **style reference LoRA**. With **Draw from a picture** set to *Reference adapter*, the output
+takes its style from up to three reference images while the prompt decides the content.
+
+1. Download `krea2_style_reference.safetensors` (0.46 GB) from [Comfy-Org/Krea-2](https://huggingface.co/Comfy-Org/Krea-2/tree/main/loras) into `models/loras/`.
+2. In the model editor, select it as **Style reference LoRA**.
+3. In a workflow step, set **Draw from a picture** to *Reference adapter*.
+
+The graph follows ComfyUI's template: `TextEncodeQwenImageEditPlus` attaches the references to the prompt,
+`FluxKontextMultiReferenceLatentMethod` marks them as references, and sampling runs through `CFGGuider` +
+`SamplerCustomAdvanced`. Describe only the content in the prompt; style words compete with the reference.
+Further images beyond three are left out. Without the LoRA the step fails with a message naming the setting,
+because the base model ignores references.
 
 ### ControlNet
 
@@ -116,8 +123,7 @@ tune.
 - **Negative prompts do nothing at CFG 1.0.** The Turbo default runs at CFG 1.0, where the
   unconditional branch is never sampled — the builder swaps in `ConditioningZeroOut`
   automatically. To make negative prompting effective, raise CFG above 1.0 (Raw territory).
-- **No reference-image / adapter support yet** — see Capabilities above.
+- **References carry style, not identity** — the style reference LoRA does not copy a character or object.
 - **No ControlNet support** — core ComfyUI has none; third-party packs are unverified.
-- **Requires a recent ComfyUI build.** Krea 2 support landed in ComfyUI core relatively
-  recently (Comfy-Org PR #14589) — update ComfyUI if the architecture or `"krea2"` CLIPLoader
-  type isn't recognized.
+- **ComfyUI build:** Krea 2 support is in ComfyUI core. Update ComfyUI if the `krea2` CLIPLoader type is missing
+  (the System page flags the architecture).

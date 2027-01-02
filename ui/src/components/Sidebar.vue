@@ -83,7 +83,7 @@ const navItems = [
   { view: 'queue',     icon: '⇌', label: 'Queue'     },
   { view: 'workflows', icon: '⬡', label: 'Workflows' },
   { view: 'models',    icon: '⬡', label: 'Models'    },
-  { view: 'loras',     icon: '✦', label: 'LoRAs'     },
+  { view: 'components', icon: '✦', label: 'Components' },
   { view: 'history',   icon: '☰', label: 'History'   },
   { view: 'system',    icon: '⌬', label: 'System'    },
   { view: 'settings',  icon: '⚙', label: 'Settings'  },

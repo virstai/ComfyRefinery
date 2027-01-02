@@ -7,7 +7,9 @@ export const genState = reactive({
   sessionId:  null,
   loadedDesc: null,
   prompt:     '',
+  sessionPrompt: null, // the open session's prompt, when the prompt bar belongs to that session
   references: [],
+  seed:       '', // digits, '' = random; applies to every run until cleared
   running:         false,
   liveRunning:     false, // a broadcast job is actively in progress
   activeStepIndex: null,
@@ -18,6 +20,7 @@ export const genState = reactive({
 });
 
 let _hasDirectStream = false;
+let _barFor          = null;  // session the prompt and references in the prompt bar belong to
 let _livePaused      = false; // true while user views history; suppresses display updates
 
 function blankIteration(n) {
@@ -44,11 +47,17 @@ function blankIteration(n) {
     warnings:           [],
     videoUrl:           null,
     seed:               null,
+    timings:            null,
+    pictureUsed:        null,
+    controlsUsed:       null,
+    picturesUsed:       null,
+    sizeUsed:           null,
+    startedAt:          null, // when this client saw it start, for the running timer
   };
 }
 
 function blankStep(index) {
-  return { index, type: '', label: '', iterations: [], selectedIteration: null, outputImageUrl: null, videoUrl: null, progress: 0, status: '', steering: '' };
+  return { index, type: '', label: '', iterations: [], selectedIteration: null, outputImageUrl: null, videoUrl: null, progress: 0, status: '', steering: '', picture: null };
 }
 
 function ensureStep(index) {
@@ -73,6 +82,8 @@ export function handleEvent(event, data) {
   switch (event) {
     case 'session':
       genState.sessionId = data.id;
+      if (_hasDirectStream && !data.resume) _barFor = data.id;
+      genState.sessionPrompt = _barFor === data.id ? data.prompt ?? null : null;
       genState.status    = data.resume ? 'Resuming session…' : 'Session started';
       // A resume replays the full history, so clearing always keeps the view in
       // sync with the server (e.g. after a stop truncated iterations server-side).
@@ -84,6 +95,7 @@ export function handleEvent(event, data) {
       step.type   = data.type;
       step.label  = data.label;
       if ('steering' in data) step.steering = data.steering ?? '';
+      if ('picture'  in data) step.picture  = data.picture;
       genState.activeStepIndex = data.index;
       genState.totalSteps      = data.total ?? genState.steps.length;
       genState.activeStepLabel = data.label;
@@ -109,6 +121,11 @@ export function handleEvent(event, data) {
       it.loras        = data.loras        ?? it.loras;
       it.videoUrl     = data.videoUrl     ?? it.videoUrl;
       it.seed         = data.seed         ?? it.seed;
+      it.timings      = data.timings      ?? it.timings;
+      it.pictureUsed  = data.pictureUsed  ?? it.pictureUsed;
+      it.controlsUsed = data.controlsUsed ?? it.controlsUsed;
+      it.picturesUsed = data.picturesUsed ?? it.picturesUsed;
+      it.sizeUsed     = data.sizeUsed     ?? it.sizeUsed;
       if (data.warnings) it.warnings = data.warnings;
       if (data.selected) ensureStep(si).selectedIteration = data.iteration;
       if (it.videoUrl) {
@@ -122,6 +139,8 @@ export function handleEvent(event, data) {
       const it   = ensureIteration(si, data.iteration);
       const step = ensureStep(si);
       it.status           = labels[data.phase] || data.phase;
+      it.startedAt      ??= Date.now();
+      if (data.phase === 'reviewing') it.streamingReview = ''; // a review can be asked twice
       genState.iterBadge  = `Step ${si + 1} · Iteration ${data.iteration}`;
       genState.status     = it.status;
       if (step.type === 'video') step.status = it.status;
@@ -192,6 +211,8 @@ export function handleEvent(event, data) {
       if (data.iteration) {
         const it = ensureIteration(si, data.iteration);
         it.videoUrl = data.url;
+        it.seed     = data.seed    ?? it.seed;
+        it.timings  = data.timings ?? it.timings;
         it.verdict  = it.verdict ?? 'ACCEPT';
         it.progress = 100;
         it.status   = 'Done';
@@ -212,7 +233,13 @@ export function handleEvent(event, data) {
 
     case 'review': {
       const it = ensureIteration(si, data.iteration);
-      it.fullReview      = it.streamingReview || null;
+      it.fullReview      = data.review ?? null; // without reasoning or repeated instructions
+      it.seed            = data.seed    ?? it.seed;
+      it.timings         = data.timings ?? it.timings;
+      it.pictureUsed     = data.pictureUsed ?? it.pictureUsed;
+      it.controlsUsed    = data.controlsUsed ?? it.controlsUsed;
+      it.picturesUsed    = data.picturesUsed ?? it.picturesUsed;
+      it.sizeUsed        = data.sizeUsed ?? it.sizeUsed;
       it.diagnosis       = data.diagnosis;
       it.verdict         = data.verdict;
       it.streamingReview = '';
@@ -345,6 +372,15 @@ export function readSSEStream(response, onDone) {
   })();
 }
 
+const seedOverride = () => genState.seed === '' ? {} : { overrides: { seed: Number(genState.seed) } };
+
+// Re-runs use the prompt and references shown in the prompt bar, if they belong to that
+// session (a session started elsewhere keeps its own). An emptied prompt is not sent.
+const shownInputs = sessionId => _barFor !== sessionId ? {} : {
+  references: genState.references,
+  ...(genState.prompt.trim() ? { prompt: genState.prompt.trim() } : {}),
+};
+
 export async function startGeneration(prompt, references = []) {
   _hasDirectStream    = true;
   _livePaused         = false;
@@ -357,7 +393,7 @@ export async function startGeneration(prompt, references = []) {
   const response = await fetch('/api/generate', {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ prompt, references }),
+    body:    JSON.stringify({ prompt, references, ...seedOverride() }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -369,7 +405,7 @@ export async function startGeneration(prompt, references = []) {
   readSSEStream(response, () => { genState.running = false; _hasDirectStream = false; });
 }
 
-export async function continueSession(sessionId, references = []) {
+export async function continueSession(sessionId) {
   _hasDirectStream   = true;
   _livePaused        = false;
   genState.running   = true;
@@ -379,7 +415,7 @@ export async function continueSession(sessionId, references = []) {
   const response = await fetch(`/api/generate/continue/${sessionId}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ references }),
+    body:    JSON.stringify({ ...shownInputs(sessionId), ...seedOverride() }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -403,10 +439,12 @@ export async function loadSession(sessionId) {
   genState.loadedDesc = session.prompt;
   genState.prompt     = session.prompt ?? '';
   genState.references = session.references?.length ? [...session.references] : [];
+  genState.sessionPrompt = session.prompt ?? null;
+  _barFor             = session.id;
 
   for (let si = 0; si < (session.steps ?? []).length; si++) {
     const step = session.steps[si];
-    handleEvent('step', { index: si, type: step.type, label: step.label, total: session.steps.length, steering: step.steering ?? null });
+    handleEvent('step', { index: si, type: step.type, label: step.label, total: session.steps.length, steering: step.steering ?? null, picture: step.pictureView ?? null });
     for (let i = 0; i < step.iterations.length; i++) {
       handleEvent('history', {
         step: si, ...step.iterations[i], iteration: i + 1,
@@ -441,8 +479,6 @@ export function returnToLive() {
   genState.running = true;
 }
 
-// Re-run part of a session: fromStep..toStep (toStep null = to the end).
-// Earlier steps keep their outputs; fromStep === toStep redoes a single step.
 // Append an ad-hoc video step that animates `fromStep`'s image (variant
 // `iteration`, 1-based) and run it — the rest of the session is untouched.
 export async function addVideoStep(sessionId, { modelId, fromStep, iteration, steering }) {
@@ -450,6 +486,14 @@ export async function addVideoStep(sessionId, { modelId, fromStep, iteration, st
     type: 'video', modelId, inputFrom: fromStep, iteration, ...(steering ? { steering } : {}),
   });
   await rerunFrom(sessionId, stepIndex, stepIndex);
+}
+
+// Which picture a step works from in this session's next runs, and how strongly.
+// An empty choice goes back to the workflow's settings.
+export async function setStepPicture(sessionId, stepIndex, choice) {
+  const r = await api('PUT', `/api/generate/sessions/${sessionId}/steps/${stepIndex}/picture`, choice);
+  const step = genState.steps[stepIndex];
+  if (step) step.picture = r.picture;
 }
 
 // Director's notes for a video step's next take (run view). Empty clears.
@@ -460,6 +504,8 @@ export async function setStepSteering(sessionId, stepIndex, steering) {
   return r;
 }
 
+// Re-run part of a session: fromStep..toStep (toStep null = to the end).
+// Earlier steps keep their outputs; fromStep === toStep redoes a single step.
 export async function rerunFrom(sessionId, fromStep, toStep = null) {
   _hasDirectStream   = true;
   _livePaused        = false;
@@ -470,7 +516,7 @@ export async function rerunFrom(sessionId, fromStep, toStep = null) {
   const response = await fetch(`/api/generate/rerun/${sessionId}`, {
     method:  'POST',
     headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({ fromStep, toStep }),
+    body:    JSON.stringify({ fromStep, toStep, ...shownInputs(sessionId), ...seedOverride() }),
   });
   if (!response.ok) {
     const err = await response.json().catch(() => ({ error: response.statusText }));
@@ -520,6 +566,7 @@ export function clearSession() {
   _livePaused         = false;
   genState.sessionId  = null;
   genState.loadedDesc = null;
+  genState.sessionPrompt = null;
   genState.prompt     = '';
   genState.references = [];
   genState.steps      = [];

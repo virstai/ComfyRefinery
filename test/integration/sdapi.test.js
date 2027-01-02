@@ -48,11 +48,19 @@ before(async () => {
         id: 'test-sdxl', label: 'Test SDXL', architecture: 'sdxl',
         checkpoint: 'test-xl.safetensors',
       },
+      'test-chroma': {
+        id: 'test-chroma', label: 'Test Chroma', architecture: 'chroma',
+        unetName: 'chroma.safetensors', clipName: 't5.safetensors', vaeName: 'ae.safetensors',
+      },
     },
     workflows: {
       'test-wf-sd15': {
         id: 'test-wf-sd15', label: 'Test SD1.5',
         steps: [{ type: 'generate', modelId: 'test-sd15', params: {}, review: {} }],
+      },
+      'test-wf-chroma': {
+        id: 'test-wf-chroma', label: 'Test Chroma',
+        steps: [{ type: 'generate', modelId: 'test-chroma', params: {}, review: {} }],
       },
       'test-wf-sdxl': {
         id: 'test-wf-sdxl', label: 'Test SDXL',
@@ -127,6 +135,18 @@ test('POST /sdapi/v1/txt2img maps negative_prompt, steps, cfg_scale, width, heig
   assert.equal(data.parameters.steps,           20);
   assert.equal(data.parameters.cfg_scale,       5.0);
   assert.equal(data.parameters.negative_prompt, 'blurry');
+});
+
+test('POST /sdapi/v1/txt2img: cfg_scale drives whichever strength field the architecture has', async () => {
+  reviewVerdict = 'ACCEPT';
+  const cfgOf = async workflow => {
+    const from = comfyServer.prompts.length;
+    const res  = await postJSON(sdapi('/txt2img'), { prompt: 'a fox', cfg_scale: 4.5, override_settings: { sd_model_checkpoint: workflow } });
+    assert.equal(res.status, 200);
+    return Object.values(comfyServer.prompts.at(from).prompt).find(n => n.inputs.cfg != null).inputs.cfg;
+  };
+  assert.equal(await cfgOf('test-wf-sd15'),   4.5);
+  assert.equal(await cfgOf('test-wf-chroma'), 4.5);
 });
 
 test('POST /sdapi/v1/txt2img maps sampler_name to internal sampler', async () => {
@@ -223,7 +243,7 @@ test('GET /sdapi/v1/sd-models returns all configured models in A1111 format', as
   const models = await res.json();
 
   assert.ok(Array.isArray(models),          'should be an array');
-  assert.equal(models.length, 2,            'should list both configured models');
+  assert.equal(models.length, 3,            'should list every configured model');
 
   for (const m of models) {
     assert.ok('title'      in m, 'should have title');

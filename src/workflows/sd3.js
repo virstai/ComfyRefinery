@@ -1,6 +1,7 @@
 'use strict';
 
-// SD3 / SD3.5 workflow — triple text encoders (CLIP-L, CLIP-G, T5), MMDiT architecture
+// SD3 / SD3.5 workflow — triple text encoders (CLIP-L, CLIP-G, T5), MMDiT architecture.
+// The checkpoint must be an all-in-one file: the text encoders are read from it.
 const { applyLoraChain } = require('./lib/loraChain');
 
 const defaults = {
@@ -25,8 +26,11 @@ function build(params) {
   let clipRef  = ["1", 1];
   ({ modelRef, clipRef } = applyLoraChain(nodes, modelRef, clipRef, p.loras));
 
-  nodes["2"] = { class_type: "CLIPTextEncodeSD3", inputs: { text: p.positivePrompt, clip: clipRef } };
-  nodes["3"] = { class_type: "CLIPTextEncodeSD3", inputs: { text: p.negativePrompt, clip: clipRef } };
+  if (p.vae) nodes["20"] = { class_type: "VAELoader", inputs: { vae_name: p.vae } };
+  const vaeRef = p.vae ? ["20", 0] : ["1", 2];
+
+  nodes["2"] = { class_type: "CLIPTextEncode", inputs: { text: p.positivePrompt, clip: clipRef } };
+  nodes["3"] = { class_type: "CLIPTextEncode", inputs: { text: p.negativePrompt, clip: clipRef } };
 
   let latentRef;
   let denoise;
@@ -35,7 +39,7 @@ function build(params) {
       ? `${p.initImage.subfolder}/${p.initImage.filename}`
       : p.initImage.filename;
     nodes["8"] = { class_type: "LoadImage",  inputs: { image: imgPath } };
-    nodes["9"] = { class_type: "VAEEncode",  inputs: { pixels: ["8", 0], vae: ["1", 2] } };
+    nodes["9"] = { class_type: "VAEEncode",  inputs: { pixels: ["8", 0], vae: vaeRef } };
     latentRef = ["9", 0];
     denoise   = p.denoise ?? 0.6;
   } else {
@@ -52,9 +56,14 @@ function build(params) {
       model: modelRef, positive: ["2", 0], negative: ["3", 0], latent_image: latentRef,
     },
   };
-  nodes["6"] = { class_type: "VAEDecode", inputs: { samples: ["5", 0], vae: ["1", 2] } };
+  nodes["6"] = { class_type: "VAEDecode", inputs: { samples: ["5", 0], vae: vaeRef } };
   nodes["7"] = { class_type: "SaveImage", inputs: { filename_prefix: "iterator", images: ["6", 0] } };
   return nodes;
 }
 
-module.exports = { build, defaults };
+// Defaults that depend on the weights, matched on the model's file name (first match wins).
+const variants = [
+  { match: 'turbo', defaults: { steps: 4, cfgScale: 1 } },
+];
+
+module.exports = { build, defaults, variants };

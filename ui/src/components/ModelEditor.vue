@@ -100,7 +100,7 @@
     </label>
 
     <!-- CLIP-L (Flux / Anima) -->
-    <label v-if="showSplitField && hasField('clipL')">CLIP-L file
+    <label v-if="showSplitField && hasField('clipL')">{{ fieldLabel('clipL') || 'CLIP-L file' }}
       <div class="loader-row">
         <select v-model="form.clipL">
           <option value="">— select —</option>
@@ -111,6 +111,8 @@
         </select>
       </div>
     </label>
+
+    <p v-if="showSplitField && hasField('clipL') && fieldHint('clipL')" class="hint">{{ fieldHint('clipL') }}</p>
 
     <!-- T5-XXL (Flux only) -->
     <label v-if="showSplitField && hasField('t5xxl')">T5-XXL file
@@ -143,6 +145,49 @@
     </label>
     <p v-if="hasField('distilledLoraName') && fieldHint('distilledLoraName')" class="hint">{{ fieldHint('distilledLoraName') }}</p>
 
+    <!-- Second turbo LoRA for the low-noise expert (Wan 2.2 MoE) -->
+    <label v-if="hasField('distilledLoraName2')">{{ fieldLabel('distilledLoraName2') || 'Low-noise turbo LoRA' }} <span class="hint">(optional)</span>
+      <select v-model="form.distilledLoraName2">
+        <option value="">— none —</option>
+        <option v-for="l in assets.comfyui?.loras ?? []" :key="l" :value="l">{{ l }}</option>
+      </select>
+    </label>
+
+    <!-- Edit / reference LoRA for reference images (MOSS-Image, Krea 2) -->
+    <label v-if="hasField('editLoraName')">{{ fieldLabel('editLoraName') || 'Edit LoRA' }} <span class="hint">(optional)</span>
+      <select v-model="form.editLoraName">
+        <option value="">— none —</option>
+        <option v-for="l in assets.comfyui?.loras ?? []" :key="l" :value="l">{{ l }}</option>
+      </select>
+    </label>
+    <p v-if="hasField('editLoraName') && fieldHint('editLoraName')" class="hint">{{ fieldHint('editLoraName') }}</p>
+
+    <!-- Skip-layer guidance (MOSS-Image) -->
+    <div v-if="hasField('slg')">
+      <label class="checkbox-label">
+        <input type="checkbox" v-model="form.slg"> Skip-layer guidance <span class="hint">(negative branch skips layer 22 for the first half of sampling — the official setting; off looks more realistic but can collapse detail or over-saturate anime styles)</span>
+      </label>
+    </div>
+
+    <!-- Spatial latent upscaler → two-stage sampling (LTX-2.3) -->
+    <label v-if="hasField('upscaleModel')">{{ fieldLabel('upscaleModel') || 'Latent upscaler' }} <span class="hint">(optional)</span>
+      <select v-model="form.upscaleModel">
+        <option value="">— none (single stage at full size) —</option>
+        <option v-for="u in assets.comfyui?.latentUpscaleModels ?? []" :key="u" :value="u">{{ u }}</option>
+      </select>
+      <span v-if="!(assets.comfyui?.latentUpscaleModels ?? []).length" class="hint">No latent upscalers found in ComfyUI (models/latent_upscale_models/).</span>
+    </label>
+    <p v-if="hasField('upscaleModel') && fieldHint('upscaleModel')" class="hint">{{ fieldHint('upscaleModel') }}</p>
+
+    <!-- Sampling recipe (LTX-2.3: distilled vs full) -->
+    <label v-if="fieldOptions('samplingMode')">{{ fieldLabel('samplingMode') || 'Sampling mode' }}
+      <select v-model="form.samplingMode">
+        <option value="">— automatic —</option>
+        <option v-for="opt in fieldOptions('samplingMode')" :key="opt" :value="opt">{{ opt }}</option>
+      </select>
+    </label>
+    <p v-if="fieldOptions('samplingMode') && fieldHint('samplingMode')" class="hint">{{ fieldHint('samplingMode') }}</p>
+
     <!-- Reference-mode turbo LoRA (MiniMax H3 Ref2VA) -->
     <label v-if="hasField('refDistilledLoraName')">{{ fieldLabel('refDistilledLoraName') || 'Reference turbo LoRA' }} <span class="hint">(optional)</span>
       <select v-model="form.refDistilledLoraName">
@@ -174,11 +219,11 @@
     </label>
     <p v-if="showSplitField && hasField('vaeName') && fieldHint('vaeName')" class="hint">{{ fieldHint('vaeName') }}</p>
 
-    <!-- Audio VAE (MiniMax H3) -->
-    <label v-if="showSplitField && hasField('audioVaeName')">{{ fieldLabel('audioVaeName') || 'Audio VAE file' }} <span class="hint">(optional)</span>
+    <!-- Audio VAE (MiniMax H3: split archs; LTX-2.3: 'always', optional external file) -->
+    <label v-if="(showSplitField || hasFieldAlways('audioVaeName')) && hasField('audioVaeName')">{{ fieldLabel('audioVaeName') || 'Audio VAE file' }} <span class="hint">(optional)</span>
       <div class="loader-row">
         <select v-model="form.audioVaeName">
-          <option value="">— none (no audio) —</option>
+          <option value="">— none —</option>
           <option v-for="v in files('vaes')" :key="v" :value="v">{{ v }}</option>
         </select>
         <select v-if="multiGpu" v-model="form.devices.audioVae" class="device-select" title="Device this component loads on (needs ComfyUI-MultiGPU)">
@@ -186,7 +231,7 @@
         </select>
       </div>
     </label>
-    <p v-if="showSplitField && hasField('audioVaeName') && fieldHint('audioVaeName')" class="hint">{{ fieldHint('audioVaeName') }}</p>
+    <p v-if="(showSplitField || hasFieldAlways('audioVaeName')) && hasField('audioVaeName') && fieldHint('audioVaeName')" class="hint">{{ fieldHint('audioVaeName') }}</p>
 
     <!-- VAE precision enum (e.g. WanVideo) -->
     <label v-if="showSplitField && fieldOptions('vaePrecision')">{{ fieldLabel('vaePrecision') || 'VAE precision' }}
@@ -197,6 +242,7 @@
     </label>
 
     <!-- External VAE override (checkpoint archs) -->
+    <p v-if="showCheckpoint && hasField('vae') && fieldHint('vae')" class="hint" style="margin-bottom:2px">{{ fieldHint('vae') }}</p>
     <label v-if="showCheckpoint && hasField('vae')">External VAE <span class="hint">(optional — overrides baked-in)</span>
       <div class="loader-row">
         <select v-model="form.vae">
@@ -226,174 +272,86 @@
       </div>
     </div>
 
-    <!-- Reference adapter (IPAdapter for sd15/sdxl/anima, Redux for flux/flux2) -->
-    <div v-if="adapterModelType">
-      <hr>
-      <strong>Reference adapter</strong>
-      <span class="hint"> — used when a workflow step is set to "adapter" mode for multiple references</span>
-      <label style="margin-top:8px">Adapter model
-        <select v-model="form.adapterModel">
-          <option value="">— none —</option>
-          <option v-for="m in adapterModelList" :key="m" :value="m">{{ m }}</option>
-        </select>
-        <span v-if="!adapterModelList.length" class="hint">
-          {{ adapterModelType === 'ipa' ? 'No IPAdapter models found (requires IPAdapter custom nodes).' : 'No Redux/style models found in ComfyUI.' }}
-        </span>
-      </label>
-      <label v-if="hasField('clipVisionModel')">CLIP Vision model
-        <div class="loader-row">
-          <select v-model="form.clipVisionModel">
-            <option value="">— none —</option>
-            <option v-for="m in files('clipVisionModels')" :key="m" :value="m">{{ m }}</option>
-          </select>
-          <select v-if="multiGpu" v-model="form.devices.clipVision" class="device-select" title="Device this component loads on (needs ComfyUI-MultiGPU)">
-            <option v-for="d in deviceOptions" :key="d.id" :value="d.id">{{ d.label }}</option>
-          </select>
-        </div>
-      </label>
-      <label v-if="hasField('adapterWeight')">Adapter weight <span class="hint">(0–1, distributed across all refs)</span>
-        <input type="number" v-model.number="form.adapterWeight" min="0" max="1" step="0.05" placeholder="0.6">
-      </label>
-    </div>
+    <!-- CLIP Vision (HunyuanVideo I2V) -->
+    <label v-if="hasField('clipVisionModel')">CLIP Vision model <span class="hint">(image-to-video)</span>
+      <select v-model="form.clipVisionModel">
+        <option value="">— none —</option>
+        <option v-for="m in files('clipVisionModels')" :key="m" :value="m">{{ m }}</option>
+      </select>
+    </label>
 
-    <!-- ControlNet (pose) -->
-    <div v-if="hasField('controlNetModel')">
-      <hr>
-      <strong>ControlNet</strong>
-      <span class="hint"> — used when a workflow step enables the pose ControlNet</span>
-      <label style="margin-top:8px">ControlNet model
-        <div class="loader-row">
-          <select v-model="form.controlNetModel">
-            <option value="">— none —</option>
-            <option v-for="m in files('controlNets')" :key="m" :value="m">{{ m }}</option>
-          </select>
-          <select v-if="multiGpu" v-model="form.devices.controlNet" class="device-select" title="Device this component loads on (needs ComfyUI-MultiGPU)">
-            <option v-for="d in deviceOptions" :key="d.id" :value="d.id">{{ d.label }}</option>
-          </select>
-        </div>
-        <span v-if="!(assets.comfyui?.controlNets ?? []).length" class="hint">
-          No ControlNet models found in ComfyUI's models/controlnet folder.
-        </span>
-      </label>
-    </div>
-
-    <!-- Tile ControlNet (sd15/sdxl) -->
-    <div v-if="hasField('tileControlNetModel')">
-      <hr>
-      <strong>Tile ControlNet</strong>
-      <span class="hint"> — used when a workflow step uses tile mode for chain input or reference guidance</span>
-      <label style="margin-top:8px">Tile ControlNet model
-        <select v-model="form.tileControlNetModel">
-          <option value="">— none —</option>
-          <option v-for="m in files('controlNets')" :key="m" :value="m">{{ m }}</option>
-        </select>
-        <span v-if="!(assets.comfyui?.controlNets ?? []).length" class="hint">
-          No ControlNet models found in ComfyUI's models/controlnet folder.
-        </span>
-      </label>
-    </div>
-
-    <!-- Structural ControlNet (sd15/sdxl) -->
-    <div v-if="hasField('structuralControlNetModel')">
-      <hr>
-      <strong>Structural ControlNet</strong>
-      <span class="hint"> — extracts depth/edges from a previous step's output as layout guidance; the model generates pure txt2img for full style freedom</span>
-      <label style="margin-top:8px">Structural ControlNet model
-        <select v-model="form.structuralControlNetModel">
-          <option value="">— none —</option>
-          <option v-for="m in files('controlNets')" :key="m" :value="m">{{ m }}</option>
-        </select>
-      </label>
-      <label v-if="form.structuralControlNetModel" style="margin-top:8px">Preprocessor
-        <select v-model="form.structuralControlNetPreprocessor">
-          <option value="depth">Depth (MiDaS) — matches depth CN models</option>
-          <option value="softedge">Soft edges (HED) — matches softedge CN models</option>
-          <option value="lineart_realistic">Lineart realistic — matches lineart CN models</option>
-          <option value="lineart_anime">Lineart anime — matches lineart CN models</option>
-          <option value="canny">Canny edges — matches canny CN models</option>
-        </select>
-      </label>
-      <p class="hint">
-        Pick a depth or softedge CN trained for this checkpoint. For Illustrious XL:
-        <strong>illustriousXLv0.1_depth_midas_fp16</strong> (stronger spatial layout) or
-        <strong>illustriousXLv0.1_Softedge_fp16</strong> (looser, more style freedom).
-        The preprocessor must match the CN model — depth CN → MiDaS, softedge CN → HED.
-        Use a CN trained for the same base model — mismatched ones (e.g. windsingai tile) cause washed-out output.
-        See <em>docs/arch/sdxl.md</em> for download links.
-      </p>
-    </div>
+    <!-- ControlNets and adapters are picked in the workflow; only where they load is set here -->
+    <label v-for="d in partDevices" :key="d.role">{{ d.label }}
+      <select v-model="form.devices[d.role]" title="Device this component loads on (needs ComfyUI-MultiGPU)">
+        <option v-for="o in deviceOptions" :key="o.id" :value="o.id">{{ o.label }}</option>
+      </select>
+    </label>
+    <p v-if="usesComponents" class="hint" style="margin-top:12px">ControlNets and adapters are picked in the workflow step. What each file is for is on the Components page.</p>
 
     <!-- Skill section -->
     <div v-if="modelId && skillData" class="skill-section">
       <hr>
 
-      <!-- Simplified view when skill refinement is globally disabled -->
-      <template v-if="config.skillRefinement === false">
-        <h3>Model Skill <span class="hint" style="font-weight:normal">(refinement disabled — architecture default)</span></h3>
-        <div v-if="defaultSkill" class="skill-text">{{ defaultSkill }}</div>
-        <div v-else class="hint">No default skill for this architecture.</div>
-      </template>
+      <div class="skill-header">
+        <h3>Model Skill</h3>
+        <label v-if="learningOn" class="skill-lock">
+          <input type="checkbox" :checked="skillLocked" @change="toggleLock">
+          <span :class="{ 'skill-lock-active': skillLocked }">{{ skillLocked ? 'Locked' : 'Lock updates' }}</span>
+        </label>
+      </div>
+      <p class="hint" style="margin:0 0 8px">The prompt-writing guide the LLM follows for this model.</p>
 
-      <!-- Full skill panel when refinement is enabled -->
-      <template v-else>
-        <div class="skill-header">
-          <h3>Model Skill</h3>
-          <label class="skill-lock">
-            <input type="checkbox" :checked="skillLocked" @change="toggleLock">
-            <span :class="{ 'skill-lock-active': skillLocked }">{{ skillLocked ? 'Locked' : 'Lock updates' }}</span>
-          </label>
-        </div>
+      <div class="skill-status"><strong>In use:</strong> {{ skillStatus }}</div>
+      <div v-if="config.promptRefinement === false" class="hint" style="margin-bottom:6px">
+        Prompt refinement is off in Settings, so your prompts are sent exactly as you write them and this guide does not change them.
+      </div>
+      <div v-if="skillText" class="skill-text">{{ skillText }}</div>
+      <div class="hint">{{ skillProgress }}</div>
 
-        <div v-if="skillLocked" class="skill-lock-banner">
-          Auto-updates paused — unlock to allow skill refreshes.
-        </div>
-
-        <div v-if="activeVersion?.skill && !usingDefault" class="skill-text">{{ activeVersion.skill }}</div>
-        <div v-else-if="defaultSkill" class="skill-text">{{ defaultSkill }}</div>
-
-        <div v-if="usingDefault && defaultSkill" class="hint">Architecture default — will be refined after the first session</div>
-        <div v-else-if="activeVersion" class="hint">{{ formatDate(activeVersion.createdAt) }} · {{ activeVersion.source }}</div>
-
+      <template v-if="learningOn">
         <div v-if="!skillLocked" class="skill-correction">
           <textarea
             v-model="correctionNote"
             rows="3"
-            placeholder="Describe what the agent got wrong or should change (optional)…"
+            placeholder="Tell the LLM what to change in this guide, e.g. always describe the lighting"
             :disabled="refreshing"
           ></textarea>
-          <button class="small primary" :disabled="refreshing" @click="doRefreshSkill">
-            {{ refreshing ? 'Refreshing…' : 'Refresh skill' }}
+          <button class="small primary" :disabled="refreshing || !canRefresh" @click="doRefreshSkill">
+            {{ refreshing ? 'Updating…' : 'Update skill now' }}
           </button>
+          <div v-if="refreshMessage" class="hint">{{ refreshMessage }}</div>
+          <div v-else-if="!canRefresh" class="hint">Write a note to update it now.</div>
         </div>
 
-        <template v-if="activeVersion && activeSessions > 0">
-          <h3 style="margin-top:14px">Outcomes</h3>
+        <template v-if="activeVersion && activeAttempts > 0">
+          <h3 style="margin-top:14px">Results with this skill</h3>
           <div class="ln-header">
-            <span class="ln-rate">{{ activeVersion.outcomes.accepts }}/{{ activeSessions }} accepted</span>
+            <span class="ln-rate">{{ activeVersion.outcomes.accepts }}/{{ activeAttempts }} accepted</span>
             <div class="ln-bar"><div class="ln-fill" :style="{ width: outcomeRate + '%' }"></div></div>
             <span class="ln-pct">{{ outcomeRate }}%</span>
           </div>
         </template>
 
-        <template v-if="sortedVersions.length > 0 || defaultSkill">
-          <h3 style="margin-top:14px">Version History</h3>
+        <template v-if="learnedVersions.length > 0">
+          <h3 style="margin-top:14px">Versions</h3>
           <div v-if="defaultSkill" class="ver-row ver-default" :class="{ 'ver-active': usingDefault }">
             <div class="ver-meta">
               <span class="ver-date">Built-in default</span>
-              <span class="ver-source">architecture baseline</span>
+              <span v-if="usingDefault" class="ver-source">in use</span>
             </div>
             <div class="ver-preview">{{ defaultSkill.slice(0, 90) + (defaultSkill.length > 90 ? '…' : '') }}</div>
             <div class="ver-actions">
               <button class="small secondary" :disabled="usingDefault" @click="doResetToDefault">Use</button>
             </div>
           </div>
-          <div v-for="ver in sortedVersions" :key="ver.id" class="ver-row" :class="{ 'ver-active': ver.id === activeVersionId }">
+          <div v-for="ver in learnedVersions" :key="ver.id" class="ver-row" :class="{ 'ver-active': ver.id === activeVersionId }">
             <div class="ver-meta">
-              <span class="ver-date">{{ formatDate(ver.createdAt) }}</span>
-              <span class="ver-source">{{ ver.source }}</span>
+              <span class="ver-date">Learned {{ formatDate(ver.createdAt) }}</span>
+              <span v-if="ver.id === activeVersionId" class="ver-source">in use</span>
+              <span class="ver-source">{{ sourceLabel(ver.source) }}</span>
               <span class="ver-rate" :style="{ color: versionRateColor(ver) }">{{ versionRateText(ver) }}</span>
             </div>
-            <div class="ver-preview">{{ ver.skill ? ver.skill.slice(0, 90) + (ver.skill.length > 90 ? '…' : '') : 'No skill text' }}</div>
+            <div class="ver-preview">{{ ver.skill.slice(0, 90) + (ver.skill.length > 90 ? '…' : '') }}</div>
             <div class="ver-actions">
               <button class="small secondary" :disabled="ver.id === activeVersionId" @click="doActivateVersion(ver.id)">Use</button>
               <button class="small danger"    :disabled="ver.id === activeVersionId" @click="doDeleteVersion(ver.id)">×</button>
@@ -469,10 +427,19 @@ const addNoteType    = ref('enforce');
 const addNoteText    = ref('');
 const correctionNote = ref('');
 const refreshing     = ref(false);
+const refreshMessage = ref('');
+
+const REFRESH_MESSAGES = {
+  locked:   'Not updated: the skill is locked.',
+  too_few:  'Not updated: there are not enough results yet. Write a note to update it now.',
+  reverted: 'The last version did worse than the one before it, so the earlier one is back in use and locked.',
+};
 
 watch(() => props.modelId, async id => {
   skillData.value  = null;
   localNotes.value = [];
+  correctionNote.value = '';
+  refreshMessage.value = '';
   if (id) {
     skillData.value  = await loadSkill(id).catch(() => null);
     localNotes.value = (skillData.value?.notes ?? []).map(n => ({ ...n }));
@@ -481,14 +448,39 @@ watch(() => props.modelId, async id => {
 
 const activeVersionId = computed(() => skillData.value?.activeVersionId ?? null);
 const activeVersion   = computed(() => (skillData.value?.versions ?? []).find(v => v.id === activeVersionId.value) ?? null);
-const usingDefault    = computed(() => !activeVersionId.value);
+const learningOn      = computed(() => props.config.skillRefinement !== false);
 const defaultSkill    = computed(() => skillData.value?.defaultSkill ?? null);
-const activeSessions  = computed(() => { const o = activeVersion.value?.outcomes; return o ? o.accepts + o.rejects : 0; });
+// A version without text only counts results for the built-in default.
+const usingDefault    = computed(() => !learningOn.value || !activeVersion.value?.skill);
+const skillText       = computed(() => usingDefault.value ? defaultSkill.value : activeVersion.value.skill);
+const activeAttempts  = computed(() => { const o = activeVersion.value?.outcomes; return o ? o.accepts + o.rejects : 0; });
+const minAttempts     = computed(() => skillData.value?.minAttempts ?? 10);
 const skillLocked     = computed(() => skillData.value?.skillLocked ?? false);
-const sortedVersions  = computed(() => [...(skillData.value?.versions ?? [])].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+const learnedVersions = computed(() => (skillData.value?.versions ?? []).filter(v => v.skill).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)));
+const canRefresh      = computed(() => !!correctionNote.value.trim() || activeAttempts.value >= minAttempts.value);
+
+const savedArchLabel = computed(() => props.archMeta[props.model?.architecture]?.label || props.model?.architecture);
+
+const skillStatus = computed(() => {
+  if (!usingDefault.value) return `learned skill from ${formatDate(activeVersion.value.createdAt)}`;
+  return defaultSkill.value ? `built-in default for ${savedArchLabel.value}` : 'none, there is no built-in default for this architecture';
+});
+
+const skillProgress = computed(() => {
+  if (!learningOn.value) return '"Learn from results" is off in Settings, so the built-in default is always used.';
+  if (skillLocked.value) return 'Locked: it stays as it is until you unlock it.';
+  if (skillData.value?.autoLearns === false) return 'Video models do not learn on their own. Write a note below to change the guide.';
+  if (activeAttempts.value >= minAttempts.value) return 'Enough results collected: it updates after the next session.';
+  return `${activeAttempts.value} of ${minAttempts.value} images until the first automatic update.`
+    .replace('first', usingDefault.value ? 'first' : 'next');
+});
+
+const SOURCE_LABELS = { auto: 'automatic', manual: 'from your note', legacy: 'older version' };
+function sourceLabel(source) { return SOURCE_LABELS[source] ?? source; }
+
 const outcomeRate     = computed(() => {
-  if (!activeSessions.value) return 0;
-  return Math.round((activeVersion.value.outcomes.accepts / activeSessions.value) * 100);
+  if (!activeAttempts.value) return 0;
+  return Math.round((activeVersion.value.outcomes.accepts / activeAttempts.value) * 100);
 });
 
 function versionRateText(ver) {
@@ -539,9 +531,11 @@ async function doResetToDefault() {
 async function doRefreshSkill() {
   if (refreshing.value || skillLocked.value) return;
   refreshing.value = true;
+  refreshMessage.value = '';
   try {
-    await apiRefreshSkill(props.modelId, correctionNote.value.trim());
-    correctionNote.value = '';
+    const { refresh } = await apiRefreshSkill(props.modelId, correctionNote.value.trim());
+    if (refresh?.updated) correctionNote.value = '';
+    refreshMessage.value = refresh?.updated ? 'Skill updated.' : (REFRESH_MESSAGES[refresh?.reason] ?? '');
     // Reload via loadSkill to pick up updated skill text AND auto-notes written to model config.
     skillData.value  = await loadSkill(props.modelId).catch(() => skillData.value);
     localNotes.value = (skillData.value?.notes ?? []).map(n => ({ ...n }));
@@ -587,9 +581,9 @@ const form = reactive({
   label: '', architecture: '', splitLoad: false,
   checkpoint: '', unetName: '', unetName2: '', clipL: '', t5xxl: '', clipName: '', vaeName: '',
   vae: '', useRefiner: false, refinerCheckpoint: '',
-  adapterModel: '', clipVisionModel: '', adapterWeight: '', controlNetModel: '', tileControlNetModel: '', structuralControlNetModel: '', structuralControlNetPreprocessor: 'depth',
+  clipVisionModel: '',
   modelQuantization: '', vaePrecision: '',
-  distilledLoraName: '', enableAudio: false,
+  distilledLoraName: '', distilledLoraName2: '', enableAudio: false, upscaleModel: '', samplingMode: '', editLoraName: '', slg: true,
   refUnetName: '', audioVaeName: '', refDistilledLoraName: '',
   devices: blankDevices(),
 });
@@ -612,7 +606,7 @@ function files(kind) {
   return [...tagged, ...current];
 }
 const filteredKinds = computed(() => !showAllFiles.value && arch.value
-  ? ['checkpoints', 'unets', 'clips', 'vaes', 'clipVisionModels', 'controlNets'].filter(k => (props.assets?.comfyui?.[k] ?? []).some(f => (fileTags.value[`${k}:${f}`] ?? []).includes(arch.value)))
+  ? ['checkpoints', 'unets', 'clips', 'vaes', 'clipVisionModels'].filter(k => (props.assets?.comfyui?.[k] ?? []).some(f => (fileTags.value[`${k}:${f}`] ?? []).includes(arch.value)))
   : []);
 
 const multiGpu = computed(() => !!props.assets?.comfyui?.multiGpu);
@@ -624,7 +618,7 @@ const deviceOptions = computed(() => [
 ]);
 
 watch(() => props.model, m => {
-  if (!m) { Object.keys(form).forEach(k => { form[k] = k === 'splitLoad' || k === 'useRefiner' ? false : k === 'devices' ? blankDevices() : ''; }); return; }
+  if (!m) { Object.keys(form).forEach(k => { form[k] = k === 'splitLoad' || k === 'useRefiner' ? false : k === 'slg' ? true : k === 'devices' ? blankDevices() : ''; }); return; }
   form.devices           = { ...blankDevices(), ...(m.devices ?? {}) };
   form.label             = m.label             ?? '';
   form.architecture      = m.architecture      ?? '';
@@ -639,17 +633,16 @@ watch(() => props.model, m => {
   form.clipName          = m.clipName          ?? '';
   form.vaeName           = m.vaeName           ?? '';
   form.vae               = m.vae               ?? '';
+  form.upscaleModel      = m.upscaleModel      ?? '';
+  form.samplingMode      = m.samplingMode      ?? '';
   form.useRefiner        = !!m.refinerCheckpoint;
   form.refinerCheckpoint = m.refinerCheckpoint ?? '';
-  form.adapterModel              = m.adapterModel              ?? '';
-  form.controlNetModel           = m.controlNetModel           ?? '';
-  form.tileControlNetModel       = m.tileControlNetModel       ?? '';
-  form.structuralControlNetModel       = m.structuralControlNetModel       ?? '';
-  form.structuralControlNetPreprocessor = m.structuralControlNetPreprocessor ?? 'depth';
   form.clipVisionModel           = m.clipVisionModel           ?? '';
-  form.adapterWeight             = m.adapterWeight             ?? '';
   form.distilledLoraName         = m.distilledLoraName         ?? '';
   form.enableAudio               = !!m.enableAudio;
+  form.editLoraName              = m.editLoraName              ?? '';
+  form.distilledLoraName2        = m.distilledLoraName2        ?? '';
+  form.slg                       = m.slg !== false;
   form.refUnetName               = m.refUnetName               ?? '';
   form.audioVaeName              = m.audioVaeName              ?? '';
   form.refDistilledLoraName      = m.refDistilledLoraName      ?? '';
@@ -666,13 +659,12 @@ const showCheckpoint = computed(() => !isSplit.value && loadingMode.value !== ''
 const showSplitField = computed(() => isSplit.value);
 const archNotes      = computed(() => props.archMeta[arch.value]?.notes ?? null);
 
-// 'ipa' for sd15/sdxl, 'redux' for flux/flux2, falsy for others
-const adapterModelType = computed(() => props.archMeta[arch.value]?.fields?.adapterModel || null);
-const adapterModelList = computed(() => {
-  if (adapterModelType.value === 'ipa')   return props.assets?.comfyui?.ipAdapterModels ?? [];
-  if (adapterModelType.value === 'redux') return props.assets?.comfyui?.reduxModels ?? [];
-  return [];
-});
+const archInfo       = computed(() => props.archMeta[arch.value] ?? {});
+const usesComponents = computed(() => !!(archInfo.value.capabilities?.controlNet || archInfo.value.adapterFile));
+const partDevices    = computed(() => (!multiGpu.value ? [] : [
+  ...(['sd15', 'sdxl'].includes(arch.value)           ? [{ role: 'controlNet', label: 'ControlNets load on' }] : []),
+  ...(archInfo.value.adapterFile?.kind === 'redux' ? [{ role: 'clipVision', label: "The adapter's CLIP Vision loads on" }] : []),
+]));
 
 function hasField(name) {
   return !!(props.archMeta[arch.value]?.fields?.[name]);
@@ -715,19 +707,18 @@ async function save() {
     clipName:          ((isSplit.value || hasFieldAlways('clipName')) && form.clipName) ? form.clipName : null,
     distilledLoraName: hasField('distilledLoraName') ? (form.distilledLoraName || null) : null,
     enableAudio:       hasField('enableAudio') ? form.enableAudio : null,
+    distilledLoraName2: hasField('distilledLoraName2') ? (form.distilledLoraName2 || null) : null,
+    upscaleModel:      hasField('upscaleModel') ? (form.upscaleModel || null) : null,
+    samplingMode:      fieldOptions('samplingMode') ? (form.samplingMode || null) : null,
+    editLoraName:      hasField('editLoraName') ? (form.editLoraName || null) : null,
+    slg:               hasField('slg') ? form.slg : null,
     refUnetName:          (isSplit.value && hasField('refUnetName'))  ? (form.refUnetName  || null) : null,
-    audioVaeName:         (isSplit.value && hasField('audioVaeName')) ? (form.audioVaeName || null) : null,
+    audioVaeName:         ((isSplit.value || hasFieldAlways('audioVaeName')) && hasField('audioVaeName')) ? (form.audioVaeName || null) : null,
     refDistilledLoraName: hasField('refDistilledLoraName') ? (form.refDistilledLoraName || null) : null,
     devices:              { ...form.devices },   // server drops 'auto' entries
     vae:               form.vae              || null,
     refinerCheckpoint: (form.useRefiner && form.refinerCheckpoint) ? form.refinerCheckpoint : null,
-    adapterModel:              form.adapterModel              || null,
-    controlNetModel:           form.controlNetModel           || null,
-    tileControlNetModel:       form.tileControlNetModel       || null,
-    structuralControlNetModel:       form.structuralControlNetModel       || null,
-    structuralControlNetPreprocessor: form.structuralControlNetModel ? (form.structuralControlNetPreprocessor || 'depth') : null,
     clipVisionModel:           form.clipVisionModel           || null,
-    adapterWeight:     form.adapterWeight !== '' ? Number(form.adapterWeight) : null,
   };
 
   await saveModel(props.modelId, data);

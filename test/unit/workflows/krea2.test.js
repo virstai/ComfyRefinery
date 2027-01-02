@@ -74,3 +74,21 @@ test('SaveImage filename_prefix is "iterator"', () => {
   const wf = build(BASE);
   assert.equal(wf['10'].inputs.filename_prefix, 'iterator');
 });
+
+const REFS = ['a', 'b', 'c', 'd'].map(n => ({ filename: `${n}.png`, subfolder: '' }));
+
+test('style references: LoRA, reference encoder, at most three images', () => {
+  const wf = build({ ...BASE, editLoraName: 'krea2_style_reference.safetensors', referenceImages: REFS });
+  assert.equal(wf['11'].inputs.lora_name, 'krea2_style_reference.safetensors');
+  assert.equal(wf['5'].class_type, 'TextEncodeQwenImageEditPlus');
+  assert.deepEqual(wf['5'].inputs.image3, ['42', 0]);
+  assert.equal(wf['5'].inputs.image4, undefined);
+  assert.equal(wf['8'].class_type, 'SamplerCustomAdvanced');
+  assert.equal(wf['6'].class_type, 'ConditioningZeroOut');
+  const cfg = build({ ...BASE, cfgScale: 3.5, negativePrompt: 'blurry', editLoraName: 'l.safetensors', referenceImages: REFS });
+  assert.equal(cfg['6'].inputs.prompt, 'blurry');
+});
+
+test('style references without the LoRA name the missing setting', () => {
+  assert.throws(() => build({ ...BASE, referenceImages: REFS }), /Style reference LoRA/);
+});

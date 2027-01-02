@@ -26,6 +26,26 @@
         <option v-for="m in assets.llm" :key="m" :value="m">{{ m }}</option>
       </select>
     </label>
+    <label class="checkbox-label">
+      <input type="checkbox" v-model="form.llmUnloadEnabled"> Unload models when switching between the LLM and ComfyUI
+      <span class="hint"> — frees VRAM and RAM for whichever runs next. Turn off if they run on separate GPUs or machines: models then stay loaded, which is faster.</span>
+    </label>
+    <p v-if="form.llmUnloadEnabled" class="hint" style="margin:4px 0 0">Unsloth: turn on <strong>Switch model by request</strong> in its API settings and use a full-access API key.</p>
+    <details v-if="form.llmUnloadEnabled" :open="!!form.llmUnloadUrl" style="margin:8px 0 0">
+      <summary class="hint" style="cursor:pointer">Custom unload call</summary>
+      <p class="hint" style="margin:6px 0 10px">llama-swap, Ollama, LM Studio and Unsloth work without this. For another server, enter the request that unloads its model. <code>{model}</code> is replaced with the model name. The API key above is sent along when the URL is on the LLM server.</p>
+      <div class="row">
+        <label style="flex:3">URL
+          <input type="url" v-model="form.llmUnloadUrl" placeholder="blank = automatic">
+        </label>
+        <label>Method
+          <select v-model="form.llmUnloadMethod"><option>GET</option><option>POST</option></select>
+        </label>
+      </div>
+      <label v-if="form.llmUnloadMethod === 'POST'">JSON body <span class="hint">(optional)</span>
+        <input v-model="form.llmUnloadBody" placeholder='{"model":"{model}"}'>
+      </label>
+    </details>
 
     <hr>
 
@@ -41,12 +61,12 @@
         <span class="hint"> — LLM reviews each generated image and retries on rejection</span>
       </label>
       <label class="checkbox-label">
-        <input type="checkbox" v-model="form.skillRefinement"> Skill refinement
-        <span class="hint"> — LLM updates the model skill after each session</span>
+        <input type="checkbox" v-model="form.skillRefinement"> Learn from results
+        <span class="hint"> — LLM improves each model's skill from accepted and rejected images. Off: the built-in default is always used</span>
       </label>
       <label class="checkbox-label">
-        <input type="checkbox" v-model="form.llmExtras"> Vision guidance &amp; LoRA selection
-        <span class="hint"> — LLM reads reference images and selects LoRAs via tool calling</span>
+        <input type="checkbox" v-model="form.llmExtras" :disabled="!form.promptRefinement"> LLM guidance &amp; LoRA selection
+        <span class="hint"> — while writing the prompt, the LLM looks at your pictures and can pick LoRAs. Needs Prompt refinement</span>
       </label>
     </div>
 
@@ -101,6 +121,10 @@ const form = reactive({
   reviewEnabled:         true,
   skillRefinement:       true,
   llmExtras:             true,
+  llmUnloadEnabled:      true,
+  llmUnloadUrl:          '',
+  llmUnloadMethod:       'GET',
+  llmUnloadBody:         '',
 });
 
 watch(() => props.config, cfg => {
@@ -116,6 +140,10 @@ watch(() => props.config, cfg => {
   form.reviewEnabled         = cfg.reviewEnabled         !== false;
   form.skillRefinement       = cfg.skillRefinement       !== false;
   form.llmExtras             = cfg.llmExtras             !== false;
+  form.llmUnloadEnabled      = cfg.llmUnloadEnabled      !== false;
+  form.llmUnloadUrl          = cfg.llmUnloadUrl          ?? '';
+  form.llmUnloadMethod       = cfg.llmUnloadMethod       ?? 'GET';
+  form.llmUnloadBody         = cfg.llmUnloadBody         ?? '';
 }, { immediate: true });
 
 async function save() {
@@ -132,6 +160,10 @@ async function save() {
     reviewEnabled:         form.reviewEnabled,
     skillRefinement:       form.skillRefinement,
     llmExtras:             form.llmExtras,
+    llmUnloadEnabled:      form.llmUnloadEnabled,
+    llmUnloadUrl:          form.llmUnloadUrl.trim(),
+    llmUnloadMethod:       form.llmUnloadMethod,
+    llmUnloadBody:         form.llmUnloadBody.trim(),
   });
   emit('saved');
 }

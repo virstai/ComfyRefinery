@@ -18,7 +18,7 @@ before(async () => {
 
   comfyServer = makeFakeComfyUI({
     objectInfo: {
-      LoraLoader: { input: { required: { lora_name: [['anima_turbo.safetensors', 'xl_detail.safetensors', 'mystery.safetensors'], {}] } } },
+      LoraLoader: { input: { required: { lora_name: [['anima_turbo.safetensors', 'xl_detail.safetensors', 'mystery.safetensors', 'anima_pose_preview2.safetensors'], {}] } } },
     },
     loraMetadata: {
       'anima_turbo.safetensors': { ss_base_model_version: 'anima_v1' },
@@ -65,6 +65,14 @@ test('POST /api/sessions/loras/scan discovers loras with detected architectures'
   assert.equal(body.loras['anima_turbo.safetensors'].label, 'anima_turbo');
   assert.equal(body.loras['xl_detail.safetensors'].architecture, 'sdxl');
   assert.equal(body.loras['mystery.safetensors'].architecture, null);
+});
+
+test('Anima Control Pose is listed as a ControlNet, not as a LoRA', async () => {
+  const { body } = await json('POST', '/api/sessions/loras/scan');
+  assert.equal(body.loras['anima_pose_preview2.safetensors'], undefined);
+  const comps = await json('POST', '/api/sessions/components/scan');
+  assert.deepEqual(Object.keys(comps.body.controlNets), ['anima_pose_preview2.safetensors']);
+  assert.equal(comps.body.controlNets['anima_pose_preview2.safetensors'].folder, 'loras');
 });
 
 test('PUT /api/sessions/loras updates an entry and clears autoDetected', async () => {

@@ -27,7 +27,7 @@
       <div v-if="isOutput"                  class="thumb-badge thumb-badge--output" title="This variant feeds the next step">Output</div>
     </div>
     <div class="thumb-footer">
-      <span class="thumb-num">#{{ iteration.n }}</span>
+      <span class="thumb-num">#{{ iteration.n }}<template v-if="iteration.timings"> · {{ formatMs(iteration.timings.total) }}</template></span>
       <span v-if="iteration.verdict" class="verdict" :class="iteration.verdict.toLowerCase()">{{ iteration.verdict }}</span>
     </div>
   </div>
@@ -35,6 +35,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import { formatMs } from '../timing.js';
 
 const props = defineProps({
   iteration: { type: Object, required: true },

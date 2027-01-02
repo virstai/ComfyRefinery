@@ -15,6 +15,7 @@ const SS_PATTERNS = [
   [/anima/i,  'anima'],
   [/chroma/i, 'chroma'],
   [/krea-?2/i, 'krea2'],
+  [/moss[-_ ]?image/i, 'mossimage'],
 ];
 
 const MODELSPEC_PATTERNS = [
@@ -26,6 +27,7 @@ const MODELSPEC_PATTERNS = [
   [/anima/i,               'anima'],
   [/chroma/i,              'chroma'],
   [/krea-?2/i,             'krea2'],
+  [/moss[-_ ]?image/i,     'mossimage'],
 ];
 
 function matchPatterns(patterns, value) {

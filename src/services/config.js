@@ -1,6 +1,8 @@
 'use strict';
 
 const { normalizeDevices } = require('../workflows/lib/devicePlacement');
+const { archMeta } = require('../workflows');
+const { convertConfig, isLegacy } = require('../lib/legacyControls');
 
 const fs   = require('fs');
 const path = require('path');
@@ -22,25 +24,40 @@ const GLOBAL_DEFAULTS = {
   reviewEnabled:          true,
   promptRefinement:       true,
   llmExtras:              true,
+  // Unload models when work switches between the LLM and ComfyUI (services/modelHandoff.js).
+  // A blank URL finds the server's own unload call (llama-swap, Ollama, LM Studio, Unsloth).
+  llmUnloadEnabled:       true,
+  llmUnloadUrl:           '',
+  llmUnloadMethod:        'GET',   // GET | POST
+  llmUnloadBody:          '',      // optional JSON for POST; "{model}" is replaced with llmModel
   fileArchTags:           {},  // "<kind>:<filename>" → [arch, ...]; filters model-file pickers (System page)
   models:                 {},
   workflows:              {},
   loras:                  {},
+  controlNets:            {},  // components of their own, see lib/controlNets.js
+  adapters:               {},
 };
 
 // Model loader fields only — sampling params live in workflow steps.
 const MODEL_LOADER_FIELDS = new Set([
   'id', 'label', 'architecture', 'checkpoint', 'unetName', 'unetName2', 'modelQuantization', 'vaePrecision', 'clipL', 't5xxl',
   'clipName', 'vaeName', 'vae', 'useRefiner', 'refinerCheckpoint',
-  'adapterModel', 'clipVisionModel', 'adapterWeight', 'controlNetModel', 'tileControlNetModel', 'structuralControlNetModel', 'structuralControlNetPreprocessor',
-  'distilledLoraName', 'enableAudio',
+  'clipVisionModel',
+  // before ControlNets and adapters were components; load() converts them
+  'adapterModel', 'adapterWeight', 'controlNetModel', 'tileControlNetModel', 'structuralControlNetModel', 'structuralControlNetPreprocessor',
+  'distilledLoraName', 'distilledLoraName2', 'enableAudio',
+  'upscaleModel', 'samplingMode',   // ltxvideo: spatial latent upscaler (two-stage) + distilled/full recipe
+  'editLoraName', 'slg',   // MOSS-Image: edit LoRA for reference images, skip-layer guidance toggle
   'refUnetName', 'audioVaeName', 'refDistilledLoraName',
   'devices',   // per-component placement (ComfyUI-MultiGPU) — see workflows/lib/devicePlacement.js
 ]);
 
+function readFile() {
+  try { return JSON.parse(fs.readFileSync(configPath(), 'utf8')); } catch { return {}; /* no file yet */ }
+}
+
 function load() {
-  let saved = {};
-  try { saved = JSON.parse(fs.readFileSync(configPath(), 'utf8')); } catch { /* no file yet */ }
+  const saved = readFile();
 
   const merged = {
     ...GLOBAL_DEFAULTS,
@@ -56,12 +73,15 @@ function load() {
   // Back-compat: configs written before llmModel was introduced used ollamaModel.
   if (!merged.llmModel && merged.ollamaModel) merged.llmModel = merged.ollamaModel;
 
-  return merged;
+  return convertConfig(merged, archMeta);
 }
 
 function save(updates) {
   const next = { ...load(), ...updates };
   fs.mkdirSync(dataDir(), { recursive: true });
+  // The first save after an update writes the converted config: keep the old one once.
+  const backup = path.join(dataDir(), 'config.before-components.json');
+  if (!fs.existsSync(backup) && isLegacy(readFile())) fs.copyFileSync(configPath(), backup);
   fs.writeFileSync(configPath(), JSON.stringify(next, null, 2));
   return next;
 }
@@ -135,4 +155,7 @@ function slugify(str) {
   return str.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || Date.now().toString();
 }
 
-module.exports = { load, save, activeWorkflow, saveWorkflow, deleteWorkflow, saveModel, saveModelNotes, deleteModel, setFileArchTags };
+// The LLM runs during a generation only for these two; with both off no LLM server is needed.
+const needsLlm = cfg => cfg.promptRefinement !== false || cfg.reviewEnabled !== false;
+
+module.exports = { needsLlm, load, save, activeWorkflow, saveWorkflow, deleteWorkflow, saveModel, saveModelNotes, deleteModel, setFileArchTags };

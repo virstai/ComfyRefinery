@@ -283,3 +283,62 @@ test('step_complete carries the cleared selection so the client can re-sync', as
   assert.ok(complete, 'step_complete emitted');
   assert.equal(complete.data.selectedIteration, null, 'fresh run cleared the pick');
 });
+
+// ── Picture choice per step ───────────────────────────────────────────────────
+
+const putPicture = (id, index, body) => fetch(`${base()}/api/generate/sessions/${id}/steps/${index}/picture`, {
+  method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+});
+const lastGraph = () => Object.values(comfyServer.prompts.at(-1).prompt);
+
+test('a picture choice applies to the next run of this session and can be reset', async () => {
+  const id = await runFullSession();
+  const view = (await getSession(id)).steps[1].pictureView;
+  assert.deepEqual([view.mode, view.source, view.amount, view.changed], ['init-image', 'previous', 0.5, false]);
+
+  const set = await (await putPicture(id, 1, { amount: 0.3 })).json();
+  assert.deepEqual([set.picture.amount, set.picture.source, set.picture.changed], [0.3, 'previous', true]);
+  const src = await (await putPicture(id, 1, { source: 'reference' })).json();
+  assert.deepEqual([src.picture.amount, src.picture.source], [0.3, 'reference'], 'the earlier choice is kept');
+
+  const ref = { filename: 'my-ref.png', subfolder: '', type: 'input' };
+  await collectSSE(`${base()}/api/generate/rerun/${id}`, { fromStep: 1, references: [ref] });
+  assert.ok(lastGraph().some(n => n.class_type === 'LoadImage' && n.inputs.image === 'my-ref.png'));
+  assert.equal(lastGraph().find(n => n.class_type === 'KSampler').inputs.denoise, 0.3);
+  const s = await getSession(id);
+  assert.deepEqual(s.references, [ref], 'the session keeps the references it was re-run with');
+  assert.deepEqual(s.steps[1].iterations.at(-1).pictureUsed, { mode: 'init-image', source: 'reference', amountLabel: 'Denoise', amount: 0.3 });
+
+  const reset = await (await putPicture(id, 1, {})).json();
+  assert.deepEqual([reset.picture.source, reset.picture.amount, reset.picture.changed], ['previous', 0.5, false]);
+  await collectSSE(`${base()}/api/generate/rerun/${id}`, { fromStep: 1 });
+  assert.ok(lastGraph().some(n => n.class_type === 'LoadImage' && n.inputs.image === 'uploaded.png'));
+  assert.deepEqual((await getSession(id)).references, [ref], 'references stay when none are sent');
+});
+
+test('impossible picture choices are refused', async () => {
+  const id = await runFullSession();
+  for (const body of [{ source: 'both' }, { source: 'x' }, { amount: 5 }, { amount: 'abc' }]) assert.equal((await putPicture(id, 1, body)).status, 400, JSON.stringify(body));
+  assert.equal((await putPicture(id, 9, { amount: 0.5 })).status, 400);
+  assert.equal((await putPicture('nope', 1, {})).status, 404);
+});
+
+test('a re-run uses an edited prompt, and the LLM learns it changed', async () => {
+  const id = await runFullSession();
+  const from = ollamaServer.requests.length;
+  await collectSSE(`${base()}/api/generate/rerun/${id}`, { fromStep: 1, prompt: '  a blue rerun scene ' });
+  const s = await getSession(id);
+  assert.equal(s.prompt, 'a blue rerun scene');
+  assert.deepEqual(s.steps[1].iterations.map(it => it.request), ['a rerun test scene', 'a blue rerun scene']);
+  const sent = ollamaServer.requests[from].messages.at(-1).content;
+  assert.match(sent, /New description[^:]*: a blue rerun scene/);
+  assert.match(sent, /Description at the time: a rerun test scene/);
+
+  const before = ollamaServer.requests.length;
+  await collectSSE(`${base()}/api/generate/continue/${id}`, {});
+  assert.equal((await getSession(id)).prompt, 'a blue rerun scene', 'kept when none is sent');
+  assert.match(ollamaServer.requests[before].messages.at(-1).content, /a blue rerun scene/);
+
+  const res = await fetch(`${base()}/api/generate/continue/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"prompt":"  "}' });
+  assert.equal(res.status, 400);
+});

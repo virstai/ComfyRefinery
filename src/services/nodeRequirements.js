@@ -7,29 +7,46 @@
 //    and every node class it emits is checked against ComfyUI's node index, so
 //    "available" means "this ComfyUI can run this arch's graph", not a hand-kept list;
 //  - PACKS below: the custom node packs that optional features (adapter modes,
-//    pose / structural ControlNet, device placement) pull in, with the nodes
-//    they must provide and a link.
+//    ControlNet, device placement) pull in, with the nodes
+//    they must provide and a link. `probe` builds the feature's graph so its
+//    nodes' inputs are checked too, not just their names.
 
 const { buildWorkflow, archMeta } = require('../workflows');
+
+const PROBE_IMAGE = { filename: 'x.png', subfolder: '' };
 
 const PACKS = [
   {
     id: 'controlnet_aux', label: 'comfyui_controlnet_aux', url: 'https://github.com/Fannovel16/comfyui_controlnet_aux',
-    nodes: ['DWPreprocessor', 'MiDaS-DepthMapPreprocessor', 'HEDPreprocessor', 'LineArtPreprocessor', 'AnimeLineArtPreprocessor', 'CannyEdgePreprocessor'],
+    nodes: ['DWPreprocessor', 'DepthAnythingV2Preprocessor', 'MiDaS-DepthMapPreprocessor', 'HEDPreprocessor', 'LineArtPreprocessor', 'AnimeLineArtPreprocessor', 'CannyEdgePreprocessor', 'ScribblePreprocessor'],
     features: [
-      { archs: ['anima'],         feature: 'Pose ControlNet pre-pass (DWPose skeleton extraction)' },
-      { archs: ['sd15', 'sdxl'],  feature: 'Structural chain mode (depth / soft-edge / lineart / canny preprocessors)' },
+      { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'ControlNet pose drafts (DWPose skeleton extraction)' },
+      { archs: ['sd15', 'sdxl', 'anima', 'zimage'], feature: 'Turning photos and drawings into ControlNet maps (pose / depth / soft edge / line art / scribble / canny)' },
     ],
   },
   {
-    id: 'anima_lllite', label: 'ComfyUI-Anima-LLLite', url: 'https://github.com/kohya-ss/ComfyUI-Anima-LLLite',
-    nodes: ['AnimaLLLiteApply'],
-    features: [{ archs: ['anima'], feature: 'Pose ControlNet apply (LLLite weights)' }],
+    id: 'anima_lllite', label: 'Anima LLLite (ComfyUI core ≥ 0.29)', url: 'https://github.com/Comfy-Org/ComfyUI',
+    nodes: ['ModelPatchLoader', 'AnimaLLLiteApply'],
+    probe: { arch: 'anima', params: { controls: [{ image: PROBE_IMAGE, model: 'x.safetensors' }] } },
+    features: [{ archs: ['anima'], feature: 'ControlNet (LLLite files in models/model_patches/)' }],
   },
   {
-    id: 'anima_ipadapter', label: 'comfyui-anima-ipadapter', url: 'https://github.com/Wenaka2004/comfyui-anima-ipadapter',
-    nodes: ['AnimaIPAdapterLoader', 'AnimaIPAdapterApply', 'AnimaSiglipeEncodeImage'],
-    features: [{ archs: ['anima'], feature: 'Adapter reference mode (disabled until the IP-Adapter weights ship)' }],
+    id: 'anima_control_pose', label: 'Anima Control Apply (from Anima-Control-Pose)', url: 'https://huggingface.co/Claquasse/Anima-Control-Pose/tree/main/comfyui',
+    nodes: ['AnimaControlApply'],
+    probe: { arch: 'anima', params: { controls: [{ image: PROBE_IMAGE, model: 'x.safetensors', controlLora: true }] } },
+    features: [{ archs: ['anima'], feature: 'Pose ControlNet "Anima Control Pose" (file in models/loras/)' }],
+  },
+  {
+    id: 'zimage_control', label: 'Z-Image Fun ControlNet (ComfyUI core)', url: 'https://github.com/Comfy-Org/ComfyUI',
+    nodes: ['ModelPatchLoader', 'QwenImageDiffsynthControlnet'],
+    probe: { arch: 'zimage', params: { controls: [{ image: PROBE_IMAGE, model: 'x.safetensors' }] } },
+    features: [{ archs: ['zimage'], feature: 'ControlNet (union file in models/model_patches/)' }],
+  },
+  {
+    id: 'anima_ipadapter', label: 'ComfyUI-Anima_IP-Adapter', url: 'https://github.com/LuciferTC9527/ComfyUI-Anima_IP-Adapter',
+    nodes: ['AnimaIPAdapterLoader', 'AnimaIPAdapterApply'],
+    probe: { arch: 'anima', params: { adapterModel: 'x.safetensors', ipAdapterImages: [PROBE_IMAGE] } },
+    features: [{ archs: ['anima'], feature: 'Adapter reference mode (IP-Adapter)' }],
   },
   {
     id: 'ipadapter_plus', label: 'ComfyUI_IPAdapter_plus', url: 'https://github.com/cubiq/ComfyUI_IPAdapter_plus',
@@ -41,25 +58,10 @@ const PACKS = [
     nodes: ['UNETLoaderMultiGPU', 'CLIPLoaderMultiGPU', 'DualCLIPLoaderMultiGPU', 'VAELoaderMultiGPU', 'CheckpointLoaderSimpleMultiGPU', 'CLIPVisionLoaderMultiGPU', 'ControlNetLoaderMultiGPU'],
     features: [{ archs: ['*'], feature: 'Device placement — load text encoder / VAEs on another GPU or CPU (model settings)' }],
   },
-  {
-    id: 'cogvideox_wrapper', label: 'ComfyUI-CogVideoXWrapper', url: 'https://github.com/kijai/ComfyUI-CogVideoXWrapper',
-    nodes: ['CogVideoXModelLoader', 'CogVideoXTextEncode', 'CogVideoXImageEncode', 'CogVideoXEmptyLatentVideo', 'CogVideoXSampler'],
-    features: [{ archs: ['cogvideox'], feature: 'CogVideoX generation (the whole graph)', required: true }],
-  },
-  {
-    id: 'hunyuan_wrapper', label: 'ComfyUI-HunyuanVideoWrapper', url: 'https://github.com/kijai/ComfyUI-HunyuanVideoWrapper',
-    nodes: ['HunyuanVideoModelLoader', 'HunyuanVideoTextEncode', 'HunyuanVideoImageToVideo'],
-    features: [{ archs: ['hunyuanvideo'], feature: 'HunyuanVideo loader / encoder / I2V nodes', required: true }],
-  },
-  {
-    id: 'res4lyf', label: 'RES4LYF', url: 'https://github.com/ClownsharkBatwing/RES4LYF',
-    samplers: ['er_sde'],
-    features: [{ archs: ['anima'], feature: 'er_sde sampler (Anima default) — if not in your ComfyUI build' }],
-  },
 ];
 
 // Minimum ComfyUI core version an arch's native nodes shipped in (when known).
-const CORE_MIN_VERSION = { minimaxh3: '0.30.0' };
+const CORE_MIN_VERSION = { minimaxh3: '0.30.0', mossimage: '0.42.0' };
 
 // Dummy config that makes every builder produce its base graph.
 const DUMMY_MODEL = {
@@ -67,14 +69,35 @@ const DUMMY_MODEL = {
   clipName: 'x.safetensors', vaeName: 'x.safetensors', vae: 'x.safetensors', clip: 'x.safetensors',
 };
 
-// Every node class an arch's base graph emits (text-to-image / text-to-video).
-function archBaseNodes(arch) {
+function probeGraph(arch, params = {}) {
   try {
-    const { workflow } = buildWorkflow({ ...DUMMY_MODEL, id: 'probe', architecture: arch }, { positivePrompt: 'probe' });
-    return [...new Set(Object.values(workflow).map(n => n.class_type))].sort();
+    return buildWorkflow({ ...DUMMY_MODEL, id: 'probe', architecture: arch }, { positivePrompt: 'probe', ...params }).workflow;
   } catch (e) {
     return null; // builder needs more than the dummy provides — report as unknown
   }
+}
+
+const graphNodes = graph => [...new Set(Object.values(graph).map(n => n.class_type))].sort();
+
+// Every node class an arch's base graph emits (text-to-image / text-to-video).
+function archBaseNodes(arch) {
+  const graph = probeGraph(arch);
+  return graph && graphNodes(graph);
+}
+
+// Installed nodes whose required inputs the graph doesn't supply, as "Node.input".
+// Catches a node that was renamed, replaced or changed under the same class name,
+// which ComfyUI would only reject once a job is queued.
+function inputMismatches(graph, requiredInputs) {
+  const out = new Set();
+  for (const { class_type, inputs } of Object.values(graph ?? {})) {
+    const given = Object.keys(inputs);
+    for (const name of requiredInputs[class_type] ?? []) {
+      // dynamic inputs are submitted as "name.sub"
+      if (!given.some(k => k === name || k.startsWith(`${name}.`))) out.add(`${class_type}.${name}`);
+    }
+  }
+  return [...out];
 }
 
 function compareVersions(a, b) {
@@ -87,23 +110,27 @@ function compareVersions(a, b) {
 }
 
 // nodeIndex: { className: pythonModule } from ComfyUI's /object_info.
-// samplers: KSampler's sampler_name choices.
+// requiredInputs: { className: [input names] } from the same endpoint.
 // coreVersion: system_stats.system.comfyui_version.
-function inspect({ nodeIndex = {}, samplers = [], coreVersion = null } = {}) {
+function inspect({ nodeIndex = {}, requiredInputs = {}, coreVersion = null } = {}) {
   const has = n => Object.prototype.hasOwnProperty.call(nodeIndex, n);
 
   const packs = PACKS.map(p => {
     const missingNodes    = (p.nodes ?? []).filter(n => !has(n));
-    const missingSamplers = (p.samplers ?? []).filter(s => !samplers.includes(s));
-    const installed = missingNodes.length === 0 && missingSamplers.length === 0;
+    const badInputs = p.probe
+      ? inputMismatches(probeGraph(p.probe.arch, p.probe.params), requiredInputs).filter(x => p.nodes.includes(x.split('.')[0]))
+      : [];
+    const installed = missingNodes.length === 0 && badInputs.length === 0;
     // Where the pack's nodes actually come from, per ComfyUI (a fork or a core
     // backport may satisfy the same nodes under another module name).
     const modules = [...new Set((p.nodes ?? []).filter(has).map(n => nodeIndex[n]))];
-    return { id: p.id, label: p.label, url: p.url, nodes: p.nodes ?? [], installed, missingNodes, missingSamplers, modules, features: p.features };
+    return { id: p.id, label: p.label, url: p.url, nodes: p.nodes ?? [], installed, missingNodes, badInputs, modules, features: p.features };
   });
 
   const archs = Object.keys(archMeta).map(arch => {
-    const nodes = archBaseNodes(arch);
+    const graph = probeGraph(arch);
+    const nodes = graph && graphNodes(graph);
+    const badInputs = inputMismatches(graph, requiredInputs);
     const missingNodes = nodes ? nodes.filter(n => !has(n)) : [];
     const packsUsed = packs.filter(p => (p.nodes ?? []).some(n => nodes?.includes(n)));
     const minVersion = CORE_MIN_VERSION[arch] ?? null;
@@ -112,8 +139,8 @@ function inspect({ nodeIndex = {}, samplers = [], coreVersion = null } = {}) {
       .map(p => ({ id: p.id, label: p.label, installed: p.installed, features: p.features.filter(f => f.archs.includes(arch) || f.archs.includes('*')).map(f => f.feature) }));
     return {
       arch, label: archMeta[arch].label ?? arch, videoArch: !!archMeta[arch].videoArch,
-      available: nodes !== null && missingNodes.length === 0 && coreOk,
-      nodes, missingNodes, minVersion, coreOk,
+      available: nodes !== null && missingNodes.length === 0 && badInputs.length === 0 && coreOk,
+      nodes, missingNodes, badInputs, minVersion, coreOk,
       requiredPacks: packsUsed.map(p => ({ id: p.id, label: p.label, installed: p.installed })),
       optionalPacks: optional,
     };

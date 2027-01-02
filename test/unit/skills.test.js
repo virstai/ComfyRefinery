@@ -172,3 +172,33 @@ test('getSummary falls back to the architecture baseline when the model has no s
   assert.match(summary, /baseline for sd15/);
   assert.equal(skills.getSummary('never-recorded-model', 'no-such-arch'), null);
 });
+
+test('minimaxh3 default skill teaches the official brief format and the static-camera phrase', () => {
+  const skills = require('../../src/services/skills');
+  const text = skills.getDefaultSkill('minimaxh3');
+  assert.match(text, /integrated_multimodal_description:/);
+  assert.match(text, /overall_soundscape:/);
+  assert.match(text, /non_diegetic_music:/);
+  assert.match(text, /How the reference pictures align with the target video/);
+  assert.match(text, /The camera holds a static shot/);
+  assert.match(text, /<d>\[English\]/);
+  assert.ok(!text.includes('[0s-2s]'), 'old beat syntax gone');
+});
+
+test('getSummary returns the default for a model that has no skill file yet', () => {
+  assert.ok(skills.getSummary('brand-new', 'anima').includes('baseline for anima'));
+});
+
+test('getSummary with learned: false ignores learned versions', () => {
+  skills.record('m-off', 'Off', 'sd15', 'ACCEPT');
+  skills.setSkill('m-off', 'Learned text.');
+  assert.ok(skills.getSummary('m-off', 'sd15').includes('Learned text.'));
+  const off = skills.getSummary('m-off', 'sd15', { learned: false });
+  assert.ok(off.includes('Danbooru') && !off.includes('Learned text.'));
+});
+
+test('the model\'s current architecture wins over the one in the skill file', () => {
+  skills.record('m-arch', 'Arch', 'sd15', 'ACCEPT');
+  assert.equal(skills.get('m-arch', 'flux').defaultSkill, skills.getDefaultSkill('flux'));
+  assert.ok(skills.getSummary('m-arch', 'flux').includes('baseline for flux'));
+});

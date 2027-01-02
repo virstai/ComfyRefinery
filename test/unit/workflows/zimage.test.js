@@ -53,3 +53,25 @@ test('img2img: custom denoise respected', () => {
   const wf = build({ ...BASE, initImage: { filename: 'ref.png', subfolder: '' }, denoise: 0.4 });
   assert.equal(wf['8'].inputs.denoise, 0.4);
 });
+
+test('CFG 1 (Turbo): no negative encode', () => {
+  assert.equal(build({ ...BASE, cfgScale: 1 })['6'].class_type, 'ConditioningZeroOut');
+  assert.equal(build(BASE)['6'].class_type, 'CLIPTextEncode');
+});
+
+const MAP = { filename: 'map.png', subfolder: '' };
+
+test('ControlNets stack on the model through the VAE-based union patch', () => {
+  const wf = build({ ...BASE, controls: [
+    { image: MAP, model: 'union.safetensors', strength: 0.8 },
+    { image: MAP, model: 'union.safetensors', preprocessor: 'depth', strength: 0.6, endPercent: 0.7 },
+  ] });
+  const [pose, depth] = Object.values(wf).filter(n => n.class_type === 'QwenImageDiffsynthControlnet');
+  assert.deepEqual(pose.inputs.model, ['4', 0], 'after ModelSamplingAuraFlow');
+  assert.deepEqual(pose.inputs.vae, ['3', 0]);
+  assert.equal(pose.inputs.strength, 0.8);
+  assert.equal(wf[depth.inputs.image[0]].class_type, 'MiDaS-DepthMapPreprocessor');
+  assert.equal(wf[depth.inputs.model[0]], pose);
+  assert.equal(depth.inputs.end_percent, 0.7);
+  assert.equal(wf[wf['8'].inputs.model[0]], depth);
+});

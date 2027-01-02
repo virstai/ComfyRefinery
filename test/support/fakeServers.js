@@ -55,7 +55,7 @@ function makeFakeOllama(getVerdict, opts = {}) {
       if (isSkillRefresh) {
         text = 'SKILL\nUse short descriptive tags for best results.\n\nENFORCE\nAlways adapt to the model style.';
       } else if (isReview) {
-        text = `Image assessed.\nVERDICT: ${verdict}\nDIAGNOSIS: ${verdict === 'ACCEPT' ? 'looks good' : 'subject not visible'}`;
+        text = opts.getReviewText?.() ?? `Image assessed.\nVERDICT: ${verdict}\nDIAGNOSIS: ${verdict === 'ACCEPT' ? 'looks good' : 'subject not visible'}`;
       } else {
         text = 'a detailed landscape with mountains, high quality, sharp focus';
       }
@@ -131,6 +131,15 @@ function makeFakeComfyUI(opts = {}) {
         res.end(JSON.stringify({ name: 'uploaded.png', subfolder: '', type: 'input' }));
       });
       return;
+    }
+    if (req.method === 'POST' && req.url === '/free') {
+      httpServer.frees = (httpServer.frees ?? 0) + 1;
+      req.resume();
+      res.writeHead(200); return res.end();
+    }
+    if (req.url === '/system_stats') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ devices: [] }));
     }
     if (req.url.startsWith('/history/')) {
       const pid = req.url.split('/').pop();
@@ -208,6 +217,15 @@ function makeVideoFakeComfyUI(opts = {}) {
         res.end(JSON.stringify({ name: 'uploaded.png', subfolder: '', type: 'input' }));
       });
       return;
+    }
+    if (req.method === 'POST' && req.url === '/free') {
+      httpServer.frees = (httpServer.frees ?? 0) + 1;
+      req.resume();
+      res.writeHead(200); return res.end();
+    }
+    if (req.url === '/system_stats') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ devices: [] }));
     }
     if (req.url.startsWith('/history/')) {
       const pid = req.url.split('/').pop();

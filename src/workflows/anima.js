@@ -2,13 +2,13 @@
 
 // Anima — 2B parameter anime/illustration model by CircleStone Labs.
 // Split loading only: UNETLoader + CLIPLoader (Qwen-3) + VAELoader (Qwen-Image).
-// er_sde is the recommended sampler; available in recent ComfyUI builds or via RES4LYF.
+// er_sde is the recommended sampler (ComfyUI core).
 
-// Anima-LLLite ControlNet node (kohya-ss/ComfyUI-Anima-LLLite): one node
-// patches MODEL with a control image — no separate loader/apply pair.
-// Inputs verified against the pack's nodes.py; weights load from models/controlnet/.
-const LLLITE_NODE = 'AnimaLLLiteApply';
 const { applyLoraChain } = require('./lib/loraChain');
+const { applyModelPatchControls } = require('./lib/controls');
+
+const imagePath = ref => ref.subfolder ? `${ref.subfolder}/${ref.filename}` : ref.filename;
+
 const defaults = {
   width:          1024,
   height:         1024,
@@ -37,41 +37,23 @@ function build(params) {
   nodes["4"] = { class_type: "CLIPTextEncode", inputs: { text: p.positivePrompt, clip: clipRef } };
   nodes["5"] = { class_type: "CLIPTextEncode", inputs: { text: p.negativePrompt, clip: clipRef } };
 
-  // ControlNet (Anima-LLLite): model patch conditioned on a pose/control image.
-  if (p.controlNet?.image && p.controlNet?.model) {
-    const cn = p.controlNet;
-    const imgPath = cn.image.subfolder ? `${cn.image.subfolder}/${cn.image.filename}` : cn.image.filename;
-    nodes["70"] = { class_type: "LoadImage", inputs: { image: imgPath } };
-    nodes["71"] = { class_type: LLLITE_NODE, inputs: {
-      model:            modelRef,
-      lllite_name:      cn.model,
-      image:            ["70", 0],
-      strength:         cn.strength ?? 1.0,
-      start_percent:    0.0,
-      end_percent:      1.0,
-      preserve_wrapper: true,
-    }};
-    modelRef = ["71", 0];
-  }
+  // ControlNets (nodes 700+): Anima-LLLite through ComfyUI core's nodes, and Anima Control Pose.
+  modelRef = applyModelPatchControls(nodes, p, modelRef, "AnimaLLLiteApply", {}, ["3", 0]);
 
-  // IP-Adapter chain: node 50 = AnimaIPAdapterLoader; nodes 51+i*3 = LoadImage,
-  // 52+i*3 = AnimaSiglipeEncodeImage, 53+i*3 = AnimaIPAdapterApply per ref image.
+  // IP-Adapter (nodes 50–52, LuciferTC9527/ComfyUI-Anima_IP-Adapter). The apply node keeps
+  // one set of image tokens per model, so a second apply would replace the first:
+  // only the first reference is used.
   if (p.ipAdapterImages?.length && p.adapterModel) {
-    nodes["50"] = { class_type: "AnimaIPAdapterLoader", inputs: { ipadapter_path: `models/ipadapter/${p.adapterModel}` } };
-    const perWeight = (p.adapterWeight ?? 1.0) / p.ipAdapterImages.length;
-    p.ipAdapterImages.forEach((ref, i) => {
-      const imgPath = ref.subfolder ? `${ref.subfolder}/${ref.filename}` : ref.filename;
-      const loadId  = String(51 + i * 3);
-      const encId   = String(52 + i * 3);
-      const applyId = String(53 + i * 3);
-      nodes[loadId]  = { class_type: "LoadImage",               inputs: { image: imgPath } };
-      nodes[encId]   = { class_type: "AnimaSiglipeEncodeImage", inputs: { image: [loadId, 0] } };
-      nodes[applyId] = { class_type: "AnimaIPAdapterApply",     inputs: {
-        model: modelRef, ipadapter: ["50", 0], siglip_features: [encId, 0],
-        weight: perWeight, start_at: 0.0, end_at: 1.0,
-      }};
-      modelRef = [applyId, 0];
-    });
+    nodes["50"] = { class_type: "AnimaIPAdapterLoader", inputs: { ip_adapter_name: p.adapterModel, auto_download: true } };
+    nodes["51"] = { class_type: "LoadImage", inputs: { image: imagePath(p.ipAdapterImages[0]) } };
+    // use_lora stays off: the pack installs its LoRA on the shared model and never removes it,
+    // so every later render on that checkpoint would change until the model is unloaded.
+    nodes["52"] = { class_type: "AnimaIPAdapterApply", inputs: {
+      model: modelRef, ip_adapter: ["50", 0], ref_image: ["51", 0],
+      strength: p.ipAdapterImages[0].weight ?? p.adapterWeight ?? 1.0, ref_image_size: 512, siglip_layer: -1,
+      ip_cfg_scale: 4.0, ip_cfg_separate: false, gray_null: false, use_lora: false,
+    }};
+    modelRef = ["52", 0];
   }
 
   let latentRef;
@@ -103,4 +85,9 @@ function build(params) {
   return nodes;
 }
 
-module.exports = { build, defaults };
+// Defaults that depend on the weights, matched on the model's file name (first match wins).
+const variants = [
+  { match: 'turbo', defaults: { steps: 10, cfgScale: 1 } },
+];
+
+module.exports = { build, defaults, variants };

@@ -9,6 +9,8 @@
 // The 'openai' provider speaks the OpenAI chat completions API and works with
 // Ollama (point llmBaseUrl at its /v1 endpoint), real OpenAI, LM Studio, vLLM, etc.
 
+const { withLlm } = require('./modelHandoff');
+
 const registry = {
   openai: require('./providers/openai'),
 };
@@ -21,11 +23,11 @@ function getProvider(cfg) {
 }
 
 function chat(cfg, messages, options) {
-  return getProvider(cfg).chat(cfg, messages, options);
+  return withLlm(cfg, () => getProvider(cfg).chat(cfg, messages, options));
 }
 
 function chatStream(cfg, messages, onToken, options) {
-  return getProvider(cfg).chatStream(cfg, messages, onToken, options);
+  return withLlm(cfg, () => getProvider(cfg).chatStream(cfg, messages, onToken, options), options?.signal);
 }
 
 function listModels(cfg) {
