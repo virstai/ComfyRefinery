@@ -45,11 +45,37 @@ export function explicitUses(ref, inputs, refs) {
     controls: isFirst ? Object.fromEntries(controlsOf(inputs).filter(i => !taken(refs, i.slot)).map(i => [i.slot, mapAs(i)])) : {} };
 }
 
+const ROLE = { 'init-image': 'start', adapter: 'adapter' };
+
+// The workflow's inputs with what was changed for the loaded session: a step set to an uploaded
+// picture in the run view takes one, whatever the workflow says.
+export function withSessionChoices(inputs, steps) {
+  return inputs.map(inp => {
+    const takes = steps.flatMap(({ picture: p }, i) => {
+      const on = inp.use === 'control' ? p?.controls?.some(c => c.slot === inp.slot && c.source === 'upload')
+        : ROLE[p?.mode] === inp.use && ['reference', 'both'].includes(p.source);
+      return on ? [i + 1] : [];
+    });
+    if (!takes.length) return inp;
+    return { ...inp, needed: true, steps: [...new Set([...inp.steps, ...takes])].sort((a, b) => a - b) };
+  });
+}
+
+// Only what this workflow and the settings can use is offered.
+export const isOffered = inp => inp.available && inp.steps.length > 0 && (inp.use !== 'control' || inp.needed);
+
+// What to call a finished map of each kind. None for tile, which takes any picture as it is.
+const READY_MADE = {
+  pose: 'This is already a pose skeleton, use it as the pose', depth: 'This is already a depth map, use it as it is',
+  lines: 'This is already line art, use it as it is', map: 'This is already a control map, use it as it is',
+};
+export const readyMadeLabel = slot => READY_MADE[slot] ?? null;
+
 const SHORT = { llm: 'LLM', start: 'Start', adapter: 'Adapter', video: 'Video' };
 
 // What a picture really does in this workflow, in short words.
 export function activeUses(ref, inputs, refs) {
   const uses = explicitUses(ref, inputs, refs);
-  return inputs.filter(i => (i.use === 'control' ? uses.controls?.[i.slot] && i.needed : uses[i.use] && i.available && i.steps.length))
+  return inputs.filter(i => isOffered(i) && (i.use === 'control' ? uses.controls?.[i.slot] : uses[i.use]))
     .map(i => (i.use === 'control' ? i.label : SHORT[i.use]));
 }

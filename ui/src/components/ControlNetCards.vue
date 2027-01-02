@@ -25,7 +25,7 @@
       <div v-if="c.picture === 'saved'" class="row control-saved">
         <img v-if="c.image" :src="pictureUrl(c.image)" alt="Saved picture">
         <button class="small secondary" style="flex:0 0 auto" :disabled="uploading" @click="pick(c)">{{ uploading ? 'Uploading…' : c.image ? 'Change picture' : 'Choose picture' }}</button>
-        <label v-if="c.image" class="checkbox-label" style="margin:0"><input type="checkbox" v-model="c.imageIsMap"> It is already a control map</label>
+        <label v-if="c.image && readyMadeLabel(slotOf(c))" class="checkbox-label" style="margin:0"><input type="checkbox" v-model="c.imageIsMap"> {{ readyMadeLabel(slotOf(c)) }}</label>
       </div>
 
       <div class="row">
@@ -66,7 +66,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { componentState } from '../stores/config.js';
-import { pictureUrl, uploadPictures } from '../pictures.js';
+import { pictureUrl, uploadPictures, readyMadeLabel } from '../pictures.js';
 import { CONTROL_SOURCES, preprocessorLabel, fitsArch, sizeProblem, sameKindFor, readsPose, controlFromDef } from '../controls.js';
 
 const props = defineProps({
@@ -111,9 +111,11 @@ function problem(c) {
   return sizeProblem(e, props.model) ?? (e.kind ? null : 'It is not known what this file follows. Set its kind on the Components page.');
 }
 
+const slotOf = c => kindOf(c)?.slot ?? { pose: 'pose', depth: 'depth' }[c.preprocessor || entry(c)?.preprocessor] ?? 'lines';
+
 function explain(c) {
   const kind = kindOf(c);
-  const slot = componentState.slots[kind?.slot ?? { pose: 'pose', depth: 'depth' }[c.preprocessor || entry(c)?.preprocessor] ?? 'lines'];
+  const slot = componentState.slots[slotOf(c)];
   const pre  = c.preprocessor || entry(c)?.preprocessor || 'none';
   if (c.picture === 'draft') {
     return 'You need no picture: a quick draft is drawn from the prompt, its pose is read, and the real image follows that pose. If no person is found in the draft, the step stops with an error.';
@@ -125,7 +127,7 @@ function explain(c) {
     saved:    'Uses this picture for every image.',
   }[c.picture];
   const how = kind?.mapOnly ? ' It only reads ready-made maps, not photos.'
-    : pre === 'none' ? '' : ` A photo or drawing is turned into a map for you (${preprocessorLabel(pre)}).`;
+    : pre === 'none' ? '' : ` A photo or drawing is turned into a map for you (${preprocessorLabel(pre)}). Finished maps${slotOf(c) === 'pose' ? ', such as pose skeletons,' : ''} work too.`;
   return where + how;
 }
 

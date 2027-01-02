@@ -49,7 +49,7 @@ Klein) makes the composition, and SDXL draws it in its own style.
 4. With *Uploaded in the prompt bar*, a box for the picture appears next to the prompt on the **Generate** page.
 
 Photos and drawings are turned into the right map for you. If your picture already is a depth map or pose skeleton,
-click it in the prompt bar and mark it as *Already a control map*. A step can use several ControlNets at once.
+click it in the prompt bar and tick *This is already a pose skeleton* (or depth map, line art). A step can use several ControlNets at once.
 
 ### Which files
 

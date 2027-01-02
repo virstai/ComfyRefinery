@@ -21,7 +21,7 @@
         <span>+</span><span class="picture-caption">{{ s.label }}</span>
       </div>
 
-      <div class="picture picture-add" :title="uploading ? 'Uploading…' : 'Add reference pictures'" @click="!uploading && browse(null)">
+      <div v-if="offered.length" class="picture picture-add" :title="uploading ? 'Uploading…' : 'Add reference pictures'" @click="!uploading && browse(null)">
         <span>{{ uploading ? '…' : '+' }}</span><span class="picture-caption">picture</span>
       </div>
       <input ref="fileInput" type="file" multiple accept="image/*" style="display:none" @change="onFiles">
@@ -33,16 +33,17 @@
         <strong>Use picture {{ open + 1 }} for</strong>
         <button class="small secondary" @click="open = null">Done</button>
       </div>
-      <div v-for="inp in inputs" :key="inp.slot ?? inp.use" :class="['picture-use', { off: !inp.available }]">
+      <p v-if="!offered.length" class="hint">The active workflow does not use pictures. Add a ControlNet, adapter or start image to one of its steps.</p>
+      <div v-for="inp in offered" :key="inp.slot ?? inp.use" class="picture-use">
         <label class="checkbox-label">
-          <input type="checkbox" :checked="isOn(inp)" :disabled="!inp.available" @change="toggle(inp, $event.target.checked)">
+          <input type="checkbox" :checked="isOn(inp)" @change="toggle(inp, $event.target.checked)">
           {{ inp.use === 'control' ? `ControlNet: ${inp.label}` : inp.label }}
         </label>
-        <template v-if="isOn(inp) && inp.available">
-          <select v-if="inp.use === 'control' && !inp.mapOnly" :value="uses.controls[inp.slot]" @change="set({ controls: { ...uses.controls, [inp.slot]: $event.target.value } })">
-            <option value="photo">Photo or drawing, turn it into a map</option>
-            <option value="map">Already a control map, use as it is</option>
-          </select>
+        <template v-if="isOn(inp)">
+          <label v-if="asIs(inp)" class="checkbox-label picture-as-is">
+            <input type="checkbox" :checked="uses.controls[inp.slot] === 'map'" @change="set({ controls: { ...uses.controls, [inp.slot]: $event.target.checked ? 'map' : 'photo' } })">
+            {{ readyMadeLabel(inp.slot) }}
+          </label>
           <input v-if="inp.use === 'llm'" type="text" maxlength="500" :value="picture.note" placeholder="What should it take from it? e.g. only the colours" @change="picture.note = $event.target.value">
           <label v-if="inp.use === 'adapter' && inp.weight" class="picture-weight">Weight
             <input type="number" min="0" max="2" step="0.05" :value="picture.weight" placeholder="default" @change="picture.weight = $event.target.value === '' ? undefined : $event.target.value">
@@ -58,11 +59,13 @@
 import { computed, ref, watch } from 'vue';
 import { genState } from '../stores/generate.js';
 import { configState, loadWorkflowInputs } from '../stores/config.js';
-import { pictureUrl, uploadPictures, emptySlots, defaultUses, slotUses, explicitUses, activeUses } from '../pictures.js';
+import { pictureUrl, uploadPictures, emptySlots, defaultUses, slotUses, explicitUses, activeUses, withSessionChoices, isOffered, readyMadeLabel } from '../pictures.js';
 
 defineEmits(['dropped']);
 
-const inputs    = ref([]);
+const workflow  = ref([]); // what the active workflow takes
+const inputs    = computed(() => withSessionChoices(workflow.value, genState.steps));
+const offered   = computed(() => inputs.value.filter(isOffered));
 const open      = ref(null);
 const uploading = ref(false);
 const fileInput = ref(null);
@@ -71,7 +74,7 @@ const fileInput = ref(null);
 watch(() => configState.config, async cfg => {
   const id = cfg.activeWorkflow;
   const list = id ? await loadWorkflowInputs(id).catch(() => []) : [];
-  if (configState.config.activeWorkflow === id) inputs.value = list;
+  if (configState.config.activeWorkflow === id) workflow.value = list;
 }, { immediate: true });
 
 watch(() => genState.running, on => { if (on) open.value = null; });
@@ -108,12 +111,13 @@ function release(slot, keep) {
   }
 }
 
+const asIs = inp => inp.use === 'control' && !inp.mapOnly && readyMadeLabel(inp.slot);
+
 const steps = inp => `step ${inp.steps.join(', ')}`;
 function hintFor(inp) {
-  if (!inp.available) return `${inp.why}.`;
   if (inp.use === 'llm') return inp.on ? 'The LLM sees it when writing the prompt. It is not drawn from.' : 'The LLM sees it in every generate step. It is not drawn from.';
-  if (inp.use === 'control') return `${inp.names.join(', ')}, ${steps(inp)}${inp.mapOnly ? '. Needs a ready-made map.' : ''}${inp.needed ? '' : '. Set to another picture in the workflow now.'}`;
-  return inp.steps.length ? `Used in ${steps(inp)}` : 'The workflow uses the previous step\'s result here.';
+  if (inp.use === 'control') return `${inp.names.join(', ')}, ${steps(inp)}${inp.mapOnly ? '. Needs a ready-made map.' : ''}`;
+  return `Used in ${steps(inp)}`;
 }
 
 let target = null;
@@ -129,6 +133,8 @@ async function add(files, slot = null) {
       r.uses = slot ? slotUses(slot) : defaultUses(inputs.value, genState.references);
       genState.references.push(r);
     }
+    // A finished map has to be marked as one, so show where.
+    if (slot && asIs(slot)) open.value = genState.references.length - 1;
   } catch (err) {
     alert(`Upload failed: ${err.message}`);
   } finally {
@@ -170,8 +176,8 @@ defineExpose({ add, uploading });
 .picture-use { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 5px 0; border-top: 1px solid var(--border); }
 .picture-use .hint { margin: 0; padding: 0; }
 .picture-use .checkbox-label { margin: 0; min-width: 190px; }
-.picture-use.off .checkbox-label { color: var(--muted); }
-.picture-use select, .picture-use input[type=text], .picture-weight input {
+.picture-use .picture-as-is { min-width: 0; font-size: 12px; }
+.picture-use input[type=text], .picture-weight input {
   padding: 4px 6px; font-size: 12px; font-family: inherit; border-radius: 4px;
   background: var(--bg); border: 1px solid var(--border); color: var(--text);
 }

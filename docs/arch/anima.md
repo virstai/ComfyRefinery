@@ -98,7 +98,8 @@ There are three ways to control a pose, from strongest to weakest:
 
 1. **A 3D pose map** with the `anima_3dpose` weights. You make the map yourself, see below.
 2. **A picture with the pose you want.** `any-test-like-v2` also copies its outlines. `anima-lllite-pose-1` copies
-   only the stance.
+   only the stance. A ready-made pose skeleton (the coloured stick figure on black) works too: tick *This is already a
+   pose skeleton* under the picture.
 3. **No picture at all.** Add `anima-lllite-pose-1` and set **Picture it follows** to *A pose drawn from the
    prompt*. ComfyRefinery first renders a quick draft from your prompt, reads the pose from it, and the real image
    follows that pose. **When** decides if this happens for every image or only when the LLM asks for it. If no person
@@ -132,7 +133,7 @@ knight on the left, a fox on the right". The weights carry Anima Base's non-comm
 | What you see | Check |
 |---|---|
 | the picture is ignored | the image shows a warning when a ControlNet had no picture or the weights are for another model size. Click the picture in the prompt bar to see what it is used for, and check that the workflow is the active one |
-| the layout is wrong or messy | open the image and look at the map under **ControlNets**. If it is empty or wrong, try another **Turn the picture into**. If you uploaded a finished map, mark it as *Already a control map* |
+| the layout is wrong or messy | open the image and look at the map under **ControlNets**. If it is empty or wrong, try another **Turn the picture into**. If you uploaded a finished map, click it in the prompt bar and tick *This is already …, use it as it is* |
 | the result copies too much | lower **Strength** or **End at** |
 | a file is missing from the list | it is in `models/model_patches/`; press **Rescan** on the Components page |
 | a file is not recognised | set **What it follows** on the Components page |

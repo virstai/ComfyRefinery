@@ -69,7 +69,7 @@
         <!-- Image inputs: unified mode for previous step output + user references -->
         <div class="review-block">
           <strong>Image inputs</strong>
-          <label v-if="config.llmExtras !== false" class="checkbox-label">
+          <label v-if="llmExtras" class="checkbox-label">
             <input type="checkbox" v-model="step.visionNotes"> Show uploaded pictures to the LLM for guidance
           </label>
           <div class="row" style="margin-top:4px">
@@ -109,7 +109,7 @@
         <!-- LoRAs -->
         <div class="review-block" v-if="archCap(si, 'lora')">
           <strong>LoRAs</strong>
-          <label v-if="config.llmExtras !== false" class="checkbox-label">
+          <label v-if="llmExtras" class="checkbox-label">
             <input type="checkbox" v-model="step.llmLoras"> LLM may add LoRAs (tool calling)
           </label>
           <div v-for="(l, li) in step.loras" :key="li" class="row" style="margin-top:6px">
@@ -538,6 +538,9 @@ function pictureHint(si) {
     both:      "Shows the model the previous step's result and your uploaded references together.",
   }[pictureSource(si)] + end;
 }
+
+// Both are part of the LLM writing the prompt, so they need it switched on in Settings.
+const llmExtras = computed(() => props.config.llmExtras !== false && props.config.promptRefinement !== false);
 
 const adapterFile = si => props.archMeta[stepArch(si)]?.adapterFile ?? null;
 const adaptersFor = si => Object.values(componentState.adapters).filter(a => a.architecture === stepArch(si));

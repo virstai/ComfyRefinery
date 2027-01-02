@@ -223,7 +223,9 @@ requires the Vision guidance & LoRA selection feature.
 
 ### What each picture is used for
 
-Pictures you add in the prompt bar show what they are used for in the active workflow. Click one to change it:
+Pictures you add in the prompt bar show what they are used for in the active workflow. Click one to change it. Only the
+uses the workflow and your settings have are listed: no ControlNets without one in the workflow, and no LLM guidance
+when it is off in Settings.
 
 | Use | What it does | Settings |
 |---|---|---|
@@ -231,7 +233,7 @@ Pictures you add in the prompt bar show what they are used for in the active wor
 | **Reference adapter** | The model takes over its look or subject | Weight, where the adapter has one |
 | **Start image** | The img2img step starts from it | |
 | **Video input** | The video step animates it or uses it as a reference | |
-| **ControlNet: Pose, Depth, Lines, …** | That ControlNet follows it | A photo or drawing to convert, or a finished control map |
+| **ControlNet: Pose, Depth, Lines, …** | That ControlNet follows it | Tick *This is already a pose skeleton* (or depth map, line art) to use a finished map as it is. Otherwise it is read as a photo or drawing and converted |
 
 One picture can have several uses, and each use can have its own picture. So a pose photo can steer only the pose
 while another picture sets the style. A picture added to a ControlNet's box is used for that ControlNet only.
