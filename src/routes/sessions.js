@@ -211,17 +211,17 @@ router.put('/loras', (req, res) => {
 
 // ── ControlNets and adapters ───────────────────────────────────────────────────
 
-const componentLists = () => ({
+const componentLists = async () => ({
   controlNets: components.get('controlNets'), adapters: components.get('adapters'),
-  kinds: KINDS, slots: SLOT_LABELS, preprocessors: PREPROCESSORS,
+  kinds: KINDS, slots: SLOT_LABELS, preprocessors: PREPROCESSORS, missingNodes: await components.missingNodes(),
 });
 
 // GET /api/sessions/components — known files, and the kinds and preprocessors to choose from
-router.get('/components', (req, res) => res.json(componentLists()));
+router.get('/components', async (req, res) => res.json(await componentLists()));
 
 // POST /api/sessions/components/scan — add new files from ComfyUI, drop the ones that are gone
 router.post('/components/scan', async (req, res) => {
-  try { await components.scan(); res.json(componentLists()); }
+  try { await components.scan(); res.json(await componentLists()); }
   catch (err) { res.status(500).json({ error: err.message }); }
 });
 

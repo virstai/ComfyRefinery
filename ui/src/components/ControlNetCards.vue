@@ -10,7 +10,7 @@
           <select v-model="c.model" @change="onFile(c)">
             <option value="">— select —</option>
             <optgroup v-for="g in groups" :key="g.label" :label="g.label">
-              <option v-for="e in g.entries" :key="e.filename" :value="e.filename">{{ e.label }}</option>
+              <option v-for="e in g.entries" :key="e.filename" :value="e.filename">{{ nameWithTag(e) }}{{ sizeProblem(e, model) ? ' (other model size)' : '' }}</option>
             </optgroup>
             <option v-if="c.model && !fits(c)" :value="c.model">{{ entry(c)?.label ?? c.model }} (not for this model)</option>
           </select>
@@ -63,7 +63,8 @@
         {{ problem(c) }}
         <button v-if="swap(c)" class="small secondary" @click="use(c, swap(c))">Use {{ swap(c).label }}</button>
       </p>
-      <p v-else-if="entry(c)?.note" class="hint">{{ entry(c).note }}</p>
+      <p v-if="missing(c)" class="hint control-warn">ComfyUI does not have the node this file needs yet. Copy the folder <a :href="missing(c).url" target="_blank" rel="noopener">anima_control_lora</a> into its custom_nodes folder, restart ComfyUI and reload this page.</p>
+      <p v-if="!problem(c) && entry(c)?.note" class="hint">{{ entry(c).note }}</p>
       <p v-if="c.model" class="hint">{{ explain(c) }}</p>
     </div>
 
@@ -77,7 +78,7 @@
 import { computed, ref } from 'vue';
 import { componentState } from '../stores/config.js';
 import { pictureUrl, uploadPictures, readyMadeLabel } from '../pictures.js';
-import { CONTROL_SOURCES, preprocessorLabel, fitsArch, isControlLora, sizeProblem, sameKindFor, readsPose, slotOf as slotFor, defaultFit, FIT_LABELS, controlFromDef } from '../controls.js';
+import { CONTROL_SOURCES, preprocessorLabel, fitsArch, isControlLora, sizeProblem, nameWithTag, byTag, sameKindFor, readsPose, slotOf as slotFor, defaultFit, FIT_LABELS, controlFromDef } from '../controls.js';
 
 const props = defineProps({
   controls:   { type: Array,   required: true }, // edited in place
@@ -93,8 +94,12 @@ const entry     = c => componentState.controlNets[c.model];
 const available = computed(() => Object.values(componentState.controlNets).filter(e => fitsArch(e, arch.value, componentState.kinds)));
 const fits      = c => available.value.some(e => e.filename === c.model);
 
+// Files that suit the model and are recommended come first.
+const order = (a, b) => !!sizeProblem(a, props.model) - !!sizeProblem(b, props.model) || byTag(a, b);
+const missing = c => componentState.missingNodes.find(m => m.folder === entry(c)?.folder);
+
 const groups = computed(() => {
-  const out = Object.entries(componentState.kinds).map(([kind, k]) => ({ label: k.label, entries: available.value.filter(e => e.kind === kind) }));
+  const out = Object.entries(componentState.kinds).map(([kind, k]) => ({ label: k.label, entries: available.value.filter(e => e.kind === kind).sort(order) }));
   out.push({ label: 'Not recognised', entries: available.value.filter(e => !e.kind) });
   return out.filter(g => g.entries.length);
 });
@@ -180,4 +185,5 @@ async function onPicked(e) {
 .control-more label { margin: 6px 0 0; }
 .control-warn { color: var(--warning, #d97706); }
 .control-warn button { margin-left: 6px; }
+.control-warn a { color: inherit; text-decoration: underline; }
 </style>

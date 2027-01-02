@@ -13,7 +13,7 @@
       <div class="two-pane-list-body">
         <div v-for="e in shown" :key="e.filename" class="list-row" :class="{ selected: selected === e.filename }" @click="select(e)">
           <div class="list-row-name">{{ e.label }}</div>
-          <div class="list-row-meta">{{ archMeta[e.architecture]?.label ?? 'unassigned' }}<template v-if="isControl"> · {{ componentState.kinds[e.kind]?.label ?? 'unknown kind' }}</template></div>
+          <div class="list-row-meta">{{ archMeta[e.architecture]?.label ?? 'unassigned' }}<template v-if="isControl"> · {{ componentState.kinds[e.kind]?.label ?? 'unknown kind' }}</template><template v-if="e.tag"> · {{ e.tag }}</template></div>
         </div>
         <div v-if="!shown.length" class="hint" style="padding:8px 4px">
           {{ entries.length ? 'None for this architecture.' : `None found. Add files to ComfyUI's ${folders} folder, then press Rescan.` }}
@@ -28,6 +28,7 @@
           {{ isControl ? 'What is filled in here was read from the file name and its metadata. Workflow steps use it to list the files that fit and to prepare the picture. Steps can set their own strength.' : 'Pick it in a workflow step under Image inputs → Adapter.' }}
         </p>
         <p v-if="isControl && kind?.unsupported" class="hint component-warn">Not usable here: it {{ kind.unsupported }}.</p>
+        <p v-if="missing" class="hint component-warn">ComfyUI does not have the node this file needs yet. Copy the folder <a :href="missing.url" target="_blank" rel="noopener">anima_control_lora</a> into its custom_nodes folder, restart ComfyUI and press Rescan.</p>
         <p v-if="form.note" class="hint component-warn">{{ form.note }}</p>
         <div class="row">
           <label>Label <input type="text" v-model="form.label"></label>
@@ -94,7 +95,7 @@ const props = defineProps({
 });
 
 const isControl  = computed(() => props.type === 'controlNets');
-const folders    = computed(() => (isControl.value ? 'models/controlnet or models/model_patches' : 'models/ipadapter or models/style_models'));
+const folders    = computed(() => (isControl.value ? 'models/controlnet or models/model_patches (Anima Control Pose: models/loras)' : 'models/ipadapter or models/style_models'));
 const archs      = computed(() => Object.keys(props.archMeta).filter(a => (isControl.value ? props.archMeta[a].capabilities?.controlNet : props.archMeta[a].adapterFile)));
 const archFilter = ref('');
 const selected   = ref(null);
@@ -103,6 +104,7 @@ const saved      = ref(false);
 const scanning   = ref(false);
 const entries    = computed(() => Object.values(componentState[props.type]));
 const shown      = computed(() => entries.value.filter(e => !archFilter.value || (archFilter.value === 'none' ? !e.architecture : e.architecture === archFilter.value)));
+const missing    = computed(() => isControl.value && componentState.missingNodes.find(m => m.folder === form.value?.folder));
 const kind       = computed(() => componentState.kinds[form.value?.kind]);
 
 watch(() => props.type, () => { selected.value = null; form.value = null; archFilter.value = ''; });
@@ -127,5 +129,6 @@ async function save() {
   background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--text);
 }
 .component-warn { color: var(--warning, #d97706); }
+.component-warn a { color: inherit; text-decoration: underline; }
 .two-pane-detail-body > .hint { margin-bottom: 12px; }
 </style>

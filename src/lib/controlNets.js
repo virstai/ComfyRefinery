@@ -70,7 +70,7 @@ function describeControlNet(filename, { folder, metadata, architecture } = {}) {
   const kind = metadata?.['lllite.cond_in_channels'] === '4' ? 'inpaint' : first(KIND_PATTERNS, name);
   return {
     filename, folder: folder ?? (isControlLora(filename) ? 'loras' : folderFor(arch)),
-    label:        baseName(filename),
+    label:        isControlLora(filename) ? 'Anima Control Pose' : baseName(filename),
     architecture: arch,
     ...(arch === 'anima' ? { madeFor: animaSize(name, metadata) } : {}),
     kind,
@@ -92,9 +92,18 @@ function defaultAmounts(kind, arch) {
   return { strength: k.strength ?? 0.9, endPercent: k.end ?? (folderFor(arch) === 'controlnet' ? 0.65 : 1) };
 }
 
+// Two or three words that tell files of the same kind apart in the lists.
+function controlNetTag({ filename, folder }) {
+  if (folder === 'loras')                                    return 'recommended for poses';
+  if (/anima-lllite-any-test-like-v2(?!-beta)/i.test(filename)) return 'recommended for outlines';
+  if (/anima-lllite-pose-1/i.test(filename))                 return 'older, weak';
+  if (/anima-lllite-(depth|lineart|scribble|any-test-like)-1/i.test(filename)) return 'older';
+  return null;
+}
+
 // Worth knowing about a file, shown next to it.
 function controlNetNote(entry) {
-  if (entry.folder === 'loras') return 'Needs the Anima Control Apply node in ComfyUI. Experimental: it can still miss a pose, mostly running, jumping and sitting ones.';
+  if (entry.folder === 'loras') return 'Copies only the pose, from a photo or a pose skeleton. Still an early version: running, jumping and sitting poses can fail.';
   if (/anima-lllite-(depth|lineart|scribble|pose|any-test-like)-1|anima-lllite-inpainting-v1/i.test(entry.filename)) {
     return (animaSize(entry.filename) === '2.9b' ? 'Based on weights for the older Anima Preview 3, so expect somewhat reduced quality.'
       : 'Made for the older Anima Preview 3. It also works on Anima Base 1.0, with somewhat reduced quality.')
@@ -332,6 +341,6 @@ function adapterFields(stepDef, cfg, arch) {
 }
 
 module.exports = {
-  KINDS, SLOT_LABELS, folderFor, isControlLora, describeControlNet, describeAdapter, controlNetNote, entryFor, slotOf, preprocessorOf, defaultAmounts,
+  KINDS, SLOT_LABELS, folderFor, isControlLora, describeControlNet, describeAdapter, controlNetNote, controlNetTag, entryFor, slotOf, preprocessorOf, defaultAmounts,
   planControls, controlsView, checkControlChoice, applyControlChoices, workflowInputs, cleanReferences, adapterFields,
 };

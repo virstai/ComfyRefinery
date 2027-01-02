@@ -15,7 +15,8 @@
 //   canny      — avoid for style transfer: too rigid, over-constrains anatomy
 const PREPROCESSORS = ['depth_anything', 'depth', 'softedge', 'lineart_realistic', 'lineart_anime', 'canny', 'scribble', 'pose', 'none'];
 
-function buildPreprocessorNode(type, imageRef, resolution) {
+// wholePicture: read the pose from the whole picture instead of looking for people first.
+function buildPreprocessorNode(type, imageRef, resolution, { wholePicture } = {}) {
   switch (type) {
     case 'depth_anything':
       return { class_type: 'DepthAnythingV2Preprocessor', inputs: { image: imageRef, ckpt_name: 'depth_anything_v2_vitl.pth', resolution } };
@@ -35,7 +36,7 @@ function buildPreprocessorNode(type, imageRef, resolution) {
     case 'pose':
       return { class_type: 'DWPreprocessor', inputs: {
         image: imageRef, detect_hand: 'enable', detect_body: 'enable', detect_face: 'enable', resolution,
-        bbox_detector: 'yolox_l.onnx', pose_estimator: 'dw-ll_ucoco_384.onnx',
+        bbox_detector: wholePicture ? 'None' : 'yolox_l.onnx', pose_estimator: 'dw-ll_ucoco_384.onnx',
       } };
     default:
       return { class_type: 'MiDaS-DepthMapPreprocessor', inputs: { image: imageRef, a: Math.PI * 2, bg_threshold: 0.1, resolution } };

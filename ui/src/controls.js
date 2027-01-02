@@ -21,6 +21,10 @@ const SIZE_LABELS  = { base: 'Anima Base', '2.9b': 'Anima 2.9B' };
 // Anima Control Pose: a LoRA that reads a map. Its node has no end point.
 export const isControlLora = entry => entry?.folder === 'loras';
 
+// Name in a list, with what tells it apart from files of the same kind.
+export const nameWithTag = entry => (entry.tag ? `${entry.label} — ${entry.tag}` : entry.label);
+export const byTag = (a, b) => /^recommended/.test(b.tag ?? '') - /^recommended/.test(a.tag ?? '') || /^older/.test(a.tag ?? '') - /^older/.test(b.tag ?? '');
+
 export const fitsArch = (entry, arch, kinds) => (!entry.architecture || entry.architecture === arch)
   && !kinds?.[entry.kind]?.unsupported && (arch === 'anima' && isControlLora(entry) || (entry.folder === 'model_patches') === PATCH_ARCHS.includes(arch));
 
@@ -31,7 +35,7 @@ export function sizeProblem(entry, model) {
 
 // The same kind of ControlNet for another model, so changing a step's model keeps its setup.
 export function sameKindFor(entry, model, comps) {
-  return Object.values(comps.controlNets ?? {}).find(e => e.filename !== entry?.filename && e.kind && e.kind === entry?.kind
+  return Object.values(comps.controlNets ?? {}).sort(byTag).find(e => e.filename !== entry?.filename && e.kind && e.kind === entry?.kind
     && fitsArch(e, model?.architecture, comps.kinds) && !sizeProblem(e, model)) ?? null;
 }
 

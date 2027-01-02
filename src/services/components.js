@@ -6,7 +6,8 @@
 
 const config  = require('./config');
 const comfyui = require('./comfyui');
-const { KINDS, isControlLora, describeControlNet, describeAdapter, controlNetNote } = require('../lib/controlNets');
+const { KINDS, isControlLora, describeControlNet, describeAdapter, controlNetNote, controlNetTag } = require('../lib/controlNets');
+const { PACKS } = require('./nodeRequirements');
 const { PREPROCESSORS } = require('../workflows/lib/preprocessors');
 
 const list = (node, input) => comfyui.fetchInputList(node, input).catch(() => null); // null: ComfyUI could not say
@@ -18,18 +19,27 @@ const TYPES = {
     describe: describeControlNet,
     fields:   ['label', 'architecture', 'kind', 'madeFor', 'preprocessor', 'blackOnWhite', 'strength', 'endPercent'],
     note:     controlNetNote,
+    tag:      controlNetTag,
   },
   adapters: {
     folders:  [['ipadapter', 'IPAdapterModelLoader', 'ipadapter_file'], ['style_models', 'StyleModelLoader', 'style_model_name']],
     describe: describeAdapter,
     fields:   ['label', 'architecture', 'clipVisionModel', 'weight'],
     note:     () => null,
+    tag:      () => null,
   },
 };
 
 function get(type) {
-  const { note } = TYPES[type];
-  return Object.fromEntries(Object.entries(config.load()[type] ?? {}).map(([k, e]) => [k, { ...e, note: note(e) }]));
+  const { note, tag } = TYPES[type];
+  return Object.fromEntries(Object.entries(config.load()[type] ?? {}).map(([k, e]) => [k, { ...e, note: note(e), tag: tag(e) }]));
+}
+
+// Nodes that listed files need and ComfyUI does not have: [{ folder, node, url }].
+async function missingNodes() {
+  const uses = Object.values(config.load().controlNets ?? {}).some(e => e.folder === 'loras');
+  if (!uses || await comfyui.nodeState('AnimaControlApply') !== false) return [];
+  return [{ folder: 'loras', node: 'AnimaControlApply', url: PACKS.find(p => p.id === 'anima_control_pose').url }];
 }
 
 async function scanType(type) {
@@ -90,7 +100,7 @@ function update(type, filename, data) {
     if (!(next[f] >= 0 && next[f] <= max)) throw new Error(`${f} must be between 0 and ${max}`);
   }
   config.save({ [type]: { ...registry, [filename]: next } });
-  return { ...next, note: t.note(next) };
+  return { ...next, note: t.note(next), tag: t.tag(next) };
 }
 
-module.exports = { get, scan, update };
+module.exports = { get, missingNodes, scan, update };

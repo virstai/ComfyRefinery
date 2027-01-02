@@ -6,11 +6,12 @@ const { buildWorkflow: buildArchWorkflow, getDefaults, archMeta } = require('../
 const { parsePromptResponse, REVIEW_FORMAT } = require('../lib/parsers');
 const { fullPicture, resolvePictures, startImage, pictureView, imageMode } = require('../lib/picture');
 const { planControls, adapterFields } = require('../lib/controlNets');
-const { mapPreviewId } = require('../workflows/lib/controls');
+const { mapPreviewId, mapNodeId } = require('../workflows/lib/controls');
 const { LOCAL_PREAMBLE } = require('../services/skillRefresher');
 const png = require('../lib/png');
 const { planSizes, scaleStartImage } = require('../services/pictureSize');
 const pose = require('../services/pose');
+const comfyui = require('../services/comfyui');
 const { catalogForArch, alwaysOnSection, addLoraTool, requestPoseTool, mergeLoras } = require('../lib/loraTools');
 
 function label(stepDef, cfg) {
@@ -248,7 +249,7 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
 // phase event); hooks.onProgress forwards ComfyUI sampling progress.
 async function prePass(stepDef, prepResult, ctx, hooks = {}) {
   const drafts = (prepResult.controls ?? []).filter(c => c.source === 'draft' && (c.when === 'always' || prepResult.wantsPose));
-  if (!drafts.length) return null;
+  if (!drafts.length) { await findPeople(stepDef, prepResult, ctx); return null; }
 
   hooks.onStart?.();
   // The draft is rendered with the step's own generation model — it's already
@@ -265,7 +266,51 @@ async function prePass(stepDef, prepResult, ctx, hooks = {}) {
   });
   for (const c of drafts) c.image = ref;
   prepResult.poseImageUrl = imageUrl;
+  await findPeople(stepDef, prepResult, ctx);
   return { poseImageUrl: imageUrl };
+}
+
+// A picture without a person still gives a few stray points, so a pose needs about half a body.
+const MIN_BODY_POINTS = 9; // of 18
+const bodyPoints = people => Math.max(0, ...(people ?? []).map(p => (p.pose_keypoints_2d ?? []).filter((v, i) => i % 3 === 2 && v > 0).length));
+
+// The person finder, made for photos, can miss a drawn figure that is plain to see. Poses are
+// therefore read before the image is made, and read again from the whole picture when nobody was
+// found. ComfyUI keeps the result, so the image run does not read them twice.
+async function findPeople(stepDef, prepResult, ctx) {
+  const tried = (ctx.poseReads ??= new Map()); // picture → read from the whole picture?
+  const photos = activeControls(prepResult).map((c, n) => ({ c, n })).filter(({ c }) => c.preprocessor === 'pose');
+  const read = async list => {
+    const graph = buildComfyWorkflow(stepDef, prepResult, ctx);
+    const part  = {};
+    const take  = id => {
+      if (part[id] || !graph[id]) return;
+      part[id] = graph[id];
+      for (const v of Object.values(graph[id].inputs)) if (Array.isArray(v)) take(v[0]);
+    };
+    list.forEach(({ n }) => take(mapPreviewId(n)));
+    return (await comfyui.generate(part, () => {}, null, { signal: ctx.signal })).poses ?? {};
+  };
+  const open = photos.filter(({ c }) => !tried.has(c.image.filename));
+  try {
+    if (open.length) {
+      const first = await read(open);
+      // No answer about people (another version of the node) counts as found.
+      const missed = open.filter(({ n }) => first[mapNodeId(n)] && !bodyPoints(first[mapNodeId(n)]));
+      open.forEach(({ c }) => tried.set(c.image.filename, false));
+      if (missed.length) {
+        missed.forEach(({ c }) => { c.wholePicture = true; });
+        const second = await read(missed);
+        for (const { c, n } of missed) tried.set(c.image.filename, bodyPoints(second[mapNodeId(n)]) >= MIN_BODY_POINTS);
+      }
+    }
+  } catch (err) {
+    if (err.message === 'Stopped') throw err; // other problems show up in the image run
+  }
+  for (const { c } of photos) {
+    c.wholePicture = tried.get(c.image.filename) === true;
+    if (c.wholePicture) (prepResult.mapNotes ??= []).push(`The pose for ControlNet "${c.entry.label}" was hard to find in the picture, so it was read a second way. Check the skeleton under ControlNets.`);
+  }
 }
 
 // Parameter each architecture takes its reference pictures in (adapter mode).
@@ -292,7 +337,7 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
   ].map(asNeeded);
   const adapterParam = meta?.capabilities?.adapter && ADAPTER_PARAM[arch];
   const controls     = activeControls(prepareResult)
-    .map(({ image, entry, preprocessor, invert, fit, padWhite, size, strength, endPercent }) => ({ image, model: entry.filename, controlLora: entry.folder === 'loras', preprocessor, invert, fit, padWhite, size, strength, endPercent }));
+    .map(({ image, entry, preprocessor, wholePicture, invert, fit, padWhite, size, strength, endPercent }) => ({ image, model: entry.filename, controlLora: entry.folder === 'loras', preprocessor, wholePicture, invert, fit, padWhite, size, strength, endPercent }));
 
   const { workflow } = buildArchWorkflow(ctx.modelConfig, {
     ...prepareResult.params,
@@ -324,7 +369,7 @@ function controlsUsed(prepareResult, maps = {}) {
 
 // Pose maps with nobody in them: the ControlNet had nothing to follow.
 async function mapWarnings(prepareResult, maps, cfg) {
-  const out = [];
+  const out = [...(prepareResult.mapNotes ?? [])];
   for (const [n, c] of activeControls(prepareResult).entries()) {
     const map = maps[mapPreviewId(n)];
     if (c.preprocessor !== 'pose' || !map) continue;

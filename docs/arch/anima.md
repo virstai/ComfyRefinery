@@ -124,7 +124,8 @@ Anima Control Pose is not an LLLite file. It is a LoRA that reads a pose skeleto
 2. Copy the folder `comfyui/anima_control_lora` from its page into ComfyUI's `custom_nodes/` and restart ComfyUI. The
    other folder there, `ComfyUI-anima-pose-control`, is not needed: ComfyRefinery reads the pose with
    `comfyui_controlnet_aux`.
-3. Press **Rescan** on the Components page. The file is listed under **ControlNets**, not under LoRAs. Add it to a step
+3. Press **Rescan** on the Components page. The file is listed under **ControlNets** as *Anima Control Pose*, not under
+   LoRAs. A note says so if ComfyUI does not have the node yet. Add it to a step
    like any other ControlNet.
 
 - It is made for Anima Base 1.0 and fine-tunes of it, and does not work on 2.9B.
@@ -164,7 +165,8 @@ knight on the left, a fox on the right". The weights carry Anima Base's non-comm
 | the picture is ignored | the image shows a warning when a ControlNet had no picture or the weights are for another model size. Click the picture in the prompt bar to see what it is used for, and check that the workflow is the active one |
 | the layout is wrong or messy | open the image and look at the map under **ControlNets**. If it is empty or wrong, try another **Turn the picture into**. If you uploaded a finished map, click it in the prompt bar and tick *This is already …, use it as it is* |
 | the ControlNet has little effect | the step also starts from a picture (img2img): raise **Denoise**, or set **Draw from a picture** to *None*. The `-1` pose file is weak by itself |
-| a warning says no person was found | the pose could not be read from the picture. If it already is a pose skeleton, tick *This is already a pose skeleton* |
+| a warning says the pose was read a second way | the figure was hard to find in the picture. Open the image and check the skeleton under **ControlNets** |
+| a warning says no person was found | the pose could not be read from the picture. A clearer picture of one whole figure helps. If it already is a pose skeleton, tick *This is already a pose skeleton* |
 | the result copies too much | lower **Strength** or **End at** |
 | the image has bars or the figure is cut off | clear **Width** and **Height** in the step so the image takes the shape of the picture, and upload the picture without added bars |
 | a file is missing from the list | it is in `models/model_patches/` (Anima Control Pose: `models/loras/`); press **Rescan** on the Components page |

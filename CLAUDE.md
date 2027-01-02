@@ -593,6 +593,9 @@ Integration tests write to a tmpDir; set `DATA_DIR` / `SESSIONS_DIR` / `SKILLS_D
   `loras`). Graph: `LoraLoaderModelOnly` → `AnimaControlApply` with the map VAE-encoded at exactly the latent's size
   (`encodeMap` in `src/workflows/lib/controls.js`), else the tokens don't line up and ComfyUI errors. No end percent.
   Base 1.0 only (28 blocks).
+- **Pose from a picture is read before the image run** (`findPeople` in `src/steps/generate.js`): DWPose's person finder
+  misses some drawn figures, so when it finds nobody the pose is read again with `bbox_detector: 'None'`. That always
+  returns something, so it only counts with at least 9 of 18 body points.
 - **Anima-LLLite**: uses ComfyUI core nodes (`ModelPatchLoader` + `AnimaLLLiteApply`, core >= 0.29);
   weights go in `ComfyUI/models/model_patches/`. The kohya-ss node pack once registered the same
   `AnimaLLLiteApply` name with different inputs; it is no longer used. Weights must match the UNet's

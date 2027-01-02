@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert   = require('node:assert/strict');
-const { describeControlNet, isControlLora, describeAdapter, controlNetNote, workflowInputs, planControls, cleanReferences, controlsView, checkControlChoice, applyControlChoices } = require('../../../src/lib/controlNets');
+const { describeControlNet, isControlLora, controlNetTag, describeAdapter, controlNetNote, workflowInputs, planControls, cleanReferences, controlsView, checkControlChoice, applyControlChoices } = require('../../../src/lib/controlNets');
 const { archMeta } = require('../../../src/workflows');
 const { runStep, nodes } = require('../../support/step');
 
@@ -217,4 +217,14 @@ test('Anima Control Pose: a LoRA file that is used as a pose ControlNet', async 
 
   const big = await runStep({ controls: [{ model: name }] }, { model: { ...anima, unetName: 'anima29B_v10.safetensors' }, references: [ref('a.png')] });
   assert.match(big.prep.warnings[0], /does not work on Anima 2.9B/);
+});
+
+test('lists say which file of a kind to take', () => {
+  const tag = (name, folder) => controlNetTag(describeControlNet(file(name), { folder }));
+  assert.equal(describeControlNet(file('anima_pose_preview2')).label, 'Anima Control Pose');
+  assert.equal(tag('anima_pose_preview2', 'loras'), 'recommended for poses');
+  assert.equal(tag(LLL + 'pose-1'), 'older, weak');
+  assert.equal(tag(LLL + 'any-test-like-v2'), 'recommended for outlines');
+  assert.equal(tag(LLL + 'depth-1'), 'older');
+  assert.equal(tag('OpenPoseXL2'), null);
 });

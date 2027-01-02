@@ -87,7 +87,7 @@ export async function resetSkillToDefault(modelId) {
 }
 
 // ControlNets and adapters ComfyUI has, and what they are for
-export const componentState = reactive({ controlNets: {}, adapters: {}, kinds: {}, slots: {}, preprocessors: [] });
+export const componentState = reactive({ controlNets: {}, adapters: {}, kinds: {}, slots: {}, preprocessors: [], missingNodes: [] });
 
 // Looks for new files too; falls back to the known ones when ComfyUI is off.
 export async function scanComponents() {

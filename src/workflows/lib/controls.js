@@ -7,6 +7,7 @@ const imagePath = ref => (ref.subfolder ? `${ref.subfolder}/${ref.filename}` : r
 // Node ids of the n-th ControlNet of a graph. `map` previews the extracted control map.
 const ids = n => Object.fromEntries(['load', 'fit', 'map', 'invert', 'preview', 'loader', 'apply', 'trim', 'size', 'latent'].map((k, i) => [k, String(700 + n * 10 + i)]));
 const mapPreviewId = n => ids(n).preview;
+const mapNodeId    = n => ids(n).map;
 
 // Line detectors also draw a faint line along the border of a picture, which would cross the image
 // where the padding starts. Returns the size to cut a map to so that border is gone.
@@ -39,7 +40,7 @@ function addControls(nodes, p, loaderNode, apply) { // loaderNode(control) → t
     };
     if (fits && c.fit !== 'pad') fit();
     if (c.preprocessor) {
-      nodes[id.map] = buildPreprocessorNode(c.preprocessor, imageRef, Math.max(p.width, p.height));
+      nodes[id.map] = buildPreprocessorNode(c.preprocessor, imageRef, Math.max(p.width, p.height), c);
       imageRef = [id.map, 0];
       if (fits && c.fit === 'pad') {
         const cut = c.size && withoutBorder(c.size, p);
@@ -105,4 +106,4 @@ function applyModelPatchControls(nodes, p, modelRef, applyClass, extraInputs = {
   return modelRef;
 }
 
-module.exports = { applyConditioningControls, applyModelPatchControls, mapPreviewId };
+module.exports = { applyConditioningControls, applyModelPatchControls, mapPreviewId, mapNodeId };

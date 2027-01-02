@@ -193,12 +193,16 @@ async function getOutputImages(promptId) {
   // Previews (type 'temp') are the control maps the graph extracted, keyed by node id.
   const images = [];
   const maps   = {};
+  const poses  = {}; // people DWPose read, by node id
   for (const [nodeId, out] of Object.entries(entry.outputs || {})) {
     for (const img of out.images ?? []) {
       if (img.type === 'temp') maps[nodeId] = img; else images.push(img);
     }
+    if (out.openpose_json?.[0]) {
+      try { poses[nodeId] = JSON.parse(out.openpose_json[0])[0]?.people ?? []; } catch { /* not readable */ }
+    }
   }
-  return { images, maps };
+  return { images, maps, poses };
 }
 
 async function getOutputVideos(promptId) {
@@ -283,14 +287,15 @@ async function getMetadata(folder, filename) {
 
 const getLoraMetadata = filename => getMetadata('loras', filename);
 
-// Whether a node class is installed (used to detect optional custom node packs).
-async function hasNode(nodeType) {
+// Whether a node class is installed; null when ComfyUI cannot be asked.
+async function nodeState(nodeType) {
   try {
     const res = await fetch(`${baseUrl()}/object_info/${nodeType}`);
-    if (!res.ok) return false;
-    return !!(await res.json())?.[nodeType];
-  } catch { return false; }
+    return res.ok ? !!(await res.json())?.[nodeType] : null;
+  } catch { return null; }
 }
+// Used to detect optional custom node packs.
+const hasNode = async nodeType => (await nodeState(nodeType)) === true;
 
 // Devices ComfyUI's process can see. Only GPUs exposed to that process show up
 // (HIP_VISIBLE_DEVICES / CUDA_VISIBLE_DEVICES / --cuda-device), so a card that
@@ -386,4 +391,4 @@ async function interrupt() {
   try { await fetch(`${baseUrl()}/interrupt`, { method: 'POST' }); } catch { /* best effort */ }
 }
 
-module.exports = { generate, generateVideo, getOutputVideos, getAssets, getDevices, getSystemStats, getNodeInfo, fetchInputList, listLoras, getMetadata, getLoraMetadata, hasNode, uploadImage, interrupt };
+module.exports = { generate, generateVideo, getOutputVideos, getAssets, getDevices, getSystemStats, getNodeInfo, fetchInputList, listLoras, getMetadata, getLoraMetadata, hasNode, nodeState, uploadImage, interrupt };
