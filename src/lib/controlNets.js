@@ -143,9 +143,12 @@ const preprocessorOf = (control, entry) => control.preprocessor || entry.preproc
 function slotOf(control, entry) {
   return KINDS[entry.kind]?.slot ?? PREPROCESSOR_SLOT[preprocessorOf(control, entry)] ?? 'map';
 }
-// When the picture has another shape than the image: 'pad' keeps all of it and leaves the rest
-// empty, which suits maps drawn on an empty background; 'crop' fills the image.
-const defaultFit = slot => (['pose', 'lines', 'pose3d', 'regions'].includes(slot) ? 'pad' : 'crop');
+// When the picture has another shape than the image: 'pad' keeps all of it, 'crop' fills the image
+// and cuts off the edges, 'stretch' distorts it. Padding is empty, or carries on the edges where
+// empty would mean something (black in a depth map is far away).
+const FITS       = ['pad', 'crop', 'stretch'];
+const defaultFit = slot => (['tile', 'map'].includes(slot) ? 'crop' : 'pad');
+const EXTENDED   = ['depth', 'tile'];
 
 // A draft is a pose skeleton, so only weights that read one can use it.
 const readsPose = entry => entry.kind === 'pose' || entry.kind === 'mixed';
@@ -200,7 +203,8 @@ function planControls(stepDef, { cfg, modelConfig, meta, chained, references }) 
     }
     const preprocessor = plan.isMap ? 'none' : preprocessorOf(control, entry);
     plan.preprocessor = preprocessor === 'none' ? null : preprocessor;
-    plan.fit          = control.fit ?? defaultFit(slot);
+    plan.fit          = FITS.includes(control.fit) ? control.fit : defaultFit(slot);
+    plan.extend       = EXTENDED.includes(slot);
     plan.invert       = !!entry.blackOnWhite && LINE_PREPROCESSORS.includes(plan.preprocessor);
     return plan;
   });
@@ -220,12 +224,13 @@ function controlsView(stepDef, index, cfg) {
     ];
     if (!options.includes(source)) options.unshift(source);
     return { index: i, label: entry.label, slot: slotOf(c, entry), slotLabel: SLOT_LABELS[slotOf(c, entry)], source, options,
+      fit: c.fit ?? defaultFit(slotOf(c, entry)), fits: FITS,
       strength: c.strength ?? entry.strength ?? 0.9 };
   }).filter(Boolean);
 }
 
-// Checks a change made in the run view to one ControlNet. Returns { source?, strength? }, or throws.
-function checkControlChoice({ source, strength } = {}, view) {
+// Checks a change made in the run view to one ControlNet. Returns { source?, strength?, fit? }, or throws.
+function checkControlChoice({ source, strength, fit } = {}, view) {
   if (!view) throw new Error('This step has no such ControlNet');
   const out = {};
   if (source != null) {
@@ -236,6 +241,10 @@ function checkControlChoice({ source, strength } = {}, view) {
     if (strength === '' || !(Number(strength) >= 0 && Number(strength) <= 2)) throw new Error('Strength must be between 0 and 2');
     out.strength = Number(strength);
   }
+  if (fit != null) {
+    if (!FITS.includes(fit)) throw new Error(`"fit" must be one of ${FITS.join(', ')}`);
+    out.fit = fit;
+  }
   return out;
 }
 
@@ -243,7 +252,7 @@ function applyControlChoices(stepDef, choices) {
   if (!choices || !stepDef.controls) return stepDef;
   return { ...stepDef, controls: stepDef.controls.map((c, i) => {
     const o = choices[i];
-    return o ? { ...c, ...(o.source ? { picture: o.source, when: 'always' } : {}), ...(o.strength != null ? { strength: o.strength } : {}) } : c;
+    return o ? { ...c, ...(o.source ? { picture: o.source, when: 'always' } : {}), ...(o.strength != null ? { strength: o.strength } : {}), ...(o.fit ? { fit: o.fit } : {}) } : c;
   }) };
 }
 

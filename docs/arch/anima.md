@@ -130,7 +130,7 @@ Anima Control Pose is not an LLLite file. It is a LoRA that reads a pose skeleto
 
 - It is made for Anima Base 1.0 and fine-tunes of it, and does not work on 2.9B.
 - It works best at around 1024x1024 pixels in total, which is the default.
-- Leave **Width** and **Height** blank, or use a picture of the same shape as the image. A small figure with much empty
+- Set **Image size** to *Automatic*, or use a picture of the same shape as the image. A small figure with much empty
   space around it is followed loosely.
 - It is an early version. Standing poses work best; running, jumping and sitting can fail, and hands can merge. Try
   another seed first. A higher **Strength** (up to 2) follows the pose more closely but can cost quality.
@@ -148,7 +148,7 @@ colours which area each subject fills.
 | `anima_3dpose_outline_7000` | the same with coloured outlines | 1.0 | 1.0 |
 | `anima_regional_4335` | one flat colour per subject or object, black for the rest | 1.0 | 1.0 for strict shapes, 0.3 for loose placement |
 
-1. Make the map and save it as an image. Leave **Width** and **Height** blank in the step to get an image of the same shape.
+1. Make the map and save it as an image. Set **Image size** to *Automatic* in the step to get an image of the same shape.
    [ComfyUI_toyxyz_test_nodes](https://github.com/toyxyz/ComfyUI_toyxyz_test_nodes) has a **3D Pose Editor** and a
    **Region painter** for this. You only need that pack to make maps, and any drawing or 3D program works too.
 2. Add the weights to the step as described above. The box in the prompt bar is called **3D pose map** or
@@ -167,8 +167,8 @@ knight on the left, a fox on the right". The weights carry Anima Base's non-comm
 | the ControlNet has little effect | the step also starts from a picture (img2img): raise **Denoise**, or set **Draw from a picture** to *None*. The `-1` pose file is weak by itself |
 | a warning says the pose was read a second way | the figure was hard to find in the picture. Open the image and check the skeleton under **ControlNets** |
 | a warning says no person was found | the pose could not be read from the picture. A clearer picture of one whole figure helps. If it already is a pose skeleton, tick *This is already a pose skeleton* |
-| the result copies too much | lower **Strength** or **End at** |
-| the image has bars or the figure is cut off | clear **Width** and **Height** in the step so the image takes the shape of the picture, and upload the picture without added bars |
+| the result copies too much, or small things in the picture turn into something else (ribbons become ears, or a second head) | lower **Strength**, for example to 0.6. Depth also copies hair, clothes and accessories; use a pose ControlNet to take over only the stance |
+| the image has bars or the figure is cut off | set **Image size** to *Automatic* in the step so the image takes the shape of the picture, and upload the picture without added bars. Open the image to see what was done to each picture |
 | a file is missing from the list | it is in `models/model_patches/` (Anima Control Pose: `models/loras/`); press **Rescan** on the Components page |
 | a file is not recognised | set **What it follows** on the Components page |
 | an error about a missing node | `comfyui_controlnet_aux` (`AnimaControlApply`: the `anima_control_lora` folder) is installed and ComfyUI was restarted |

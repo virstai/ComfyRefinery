@@ -65,5 +65,5 @@ export const slotOf = (c, entry, kinds) => kinds[entry?.kind]?.slot ?? PREPROCES
 export const isLineKind = (kind, preprocessor) => !['pose', 'depth', 'tile', 'pose3d', 'regions', 'inpaint'].includes(kind) && !PREPROCESSOR_SLOT[preprocessor];
 
 // What happens to a picture of another shape than the image; same as defaultFit in src/lib/controlNets.js.
-export const defaultFit = slot => (['pose', 'lines', 'pose3d', 'regions'].includes(slot) ? 'pad' : 'crop');
-export const FIT_LABELS = { pad: 'Keep the whole picture', crop: 'Fill the image, cut off the edges' };
+export const defaultFit = slot => (['tile', 'map'].includes(slot) ? 'crop' : 'pad');
+export const FIT_LABELS = { pad: 'Keep the whole picture', crop: 'Fill the image, cut off the edges', stretch: 'Stretch it to fit' };

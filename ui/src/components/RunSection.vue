@@ -44,6 +44,18 @@
             <label v-if="c.source !== 'off'">Strength
               <input type="number" min="0" max="2" step="0.05" :value="c.strength" :disabled="running" @change="savePicture(step, { control: c.index, strength: $event.target.value }, $event.target, c.strength)">
             </label>
+            <label v-if="!['off', 'draft'].includes(c.source)" title="When the picture has another shape than the image">Fit
+              <select :value="c.fit" :disabled="running" @change="savePicture(step, { control: c.index, fit: $event.target.value })">
+                <option v-for="f in c.fits" :key="f" :value="f">{{ FIT_LABELS[f] }}</option>
+              </select>
+            </label>
+          </div>
+          <div v-if="sessionId && step.picture?.size" class="picture-row" :title="running ? 'Can be changed when the run is finished' : 'What decides the size of the image. Applies to this session, from the next run of this step.'">
+            <label>Image size
+              <select :value="step.picture.size.value" :disabled="running" @change="savePicture(step, { size: $event.target.value })">
+                <option v-for="o in step.picture.size.options" :key="o" :value="o">{{ o === 'fixed' ? `${step.picture.size.width ?? 'auto'}×${step.picture.size.height ?? 'auto'} (workflow)` : SIZE_LABELS[o] }}</option>
+              </select>
+            </label>
           </div>
           <button v-if="sessionId && step.picture?.changed" class="step-action-btn" style="margin:-4px 0 10px" :disabled="running" @click="savePicture(step, {})">Reset to workflow</button>
           <!-- Steering for the next take: a reaction to what the earlier steps produced -->
@@ -116,8 +128,8 @@ import { sumTimings, timingText } from '../timing.js';
 import IterationCard from './IterationCard.vue';
 import DetailPane   from './DetailPane.vue';
 import { genState, rerunFrom, setStepPicture, setStepSteering } from '../stores/generate.js';
-import { SOURCE_LABELS } from '../picture.js';
-import { CONTROL_SOURCES } from '../controls.js';
+import { SOURCE_LABELS, SIZE_LABELS } from '../picture.js';
+import { CONTROL_SOURCES, FIT_LABELS } from '../controls.js';
 
 const showPicture = step => !!props.sessionId && !!step.picture?.mode && (step.picture.later || genState.references.length > 0);
 

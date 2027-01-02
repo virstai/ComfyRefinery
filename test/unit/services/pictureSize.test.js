@@ -7,6 +7,7 @@ const { runStep, nodes } = require('../../support/step');
 const { archMeta, getDefaults } = require('../../../src/workflows');
 const { shapeOf }        = require('../../../src/services/pictureSize');
 const comfyui            = require('../../../src/services/comfyui');
+const generate           = require('../../../src/steps/generate');
 
 const anima = { architecture: 'anima', unetName: 'anima-base.safetensors', clipL: 'c', vaeName: 'v' };
 const ref   = (filename, extra = {}) => ({ filename, subfolder: '', type: 'input', ...extra });
@@ -39,7 +40,7 @@ test('very long pictures are held to a shape models can draw', () => {
   assert.ok(s.width / s.height < 2.6);
 });
 
-test('poses and lines keep the whole picture, padded after the map is made; depth is cropped', async t => {
+test('poses and lines keep the whole picture, padded after the map is made', async t => {
   serve(t, {});
   const make = async (model, extra = {}) => (await runStep({ controls: [{ model, ...extra }], params: { width: 832, height: 1216 } }, opts({ references: [ref('a.png')] }))).graph;
   const pose = await make('anima-lllite-pose-1.safetensors');
@@ -49,10 +50,63 @@ test('poses and lines keep the whole picture, padded after the map is made; dept
   // black on white is made after the padding, so the padding turns white too
   const line = await make('anima-lllite-lineart-1.safetensors');
   assert.equal(line[nodes(line, 'ImageInvert')[0].inputs.image[0]].class_type, 'ResizeAndPadImage');
-  const depth = await make('anima-lllite-depth-1.safetensors');
-  assert.equal(nodes(depth, 'ResizeAndPadImage').length, 0);
-  assert.equal(nodes(depth, 'ImageScale')[0].inputs.crop, 'center');
-  assert.equal(nodes(await make('anima-lllite-depth-1.safetensors', { fit: 'pad' }), 'ResizeAndPadImage').length, 1);
+});
+
+test('a depth map is kept whole and its edges carried on, never padded with black', async t => {
+  serve(t, { 'tall.png': await plain(598, 1280), 'wide.png': await plain(1600, 800) });
+  const make = async (name, extra = {}) => (await runStep({ controls: [{ model: 'anima-lllite-depth-1.safetensors', ...extra }], params: { width: 768, height: 1344 } }, opts({ references: [ref(name)] }))).graph;
+  const tall = await make('tall.png');
+  assert.equal(nodes(tall, 'ResizeAndPadImage').length, 0);
+  const full = tall[nodes(tall, 'AnimaLLLiteApply')[0].inputs.image[0]];
+  const map  = tall[full.inputs.source[0]];
+  assert.deepEqual([full.class_type, full.inputs.x, full.inputs.y, map.inputs.width, map.inputs.height], ['ImageCompositeMasked', 70, 0, 628, 1344]);
+  assert.equal(tall[map.inputs.image[0]].class_type, 'DepthAnythingV2Preprocessor');
+  assert.deepEqual(nodes(tall, 'ImageCropV2').map(n => n.inputs.crop_region), [{ x: 2, y: 0, width: 1, height: 1344 }, { x: 625, y: 0, width: 1, height: 1344 }]);
+  const wide = await make('wide.png');
+  assert.deepEqual(nodes(wide, 'ImageCropV2').map(n => n.inputs.crop_region), [{ x: 0, y: 2, width: 768, height: 1 }, { x: 0, y: 381, width: 768, height: 1 }]);
+  assert.equal(nodes(await make('tall.png', { fit: 'crop' }), 'ImageScale')[0].inputs.crop, 'center');
+  const [bent] = nodes(await make('tall.png', { fit: 'stretch' }), 'ImageScale');
+  assert.deepEqual([bent.inputs.width, bent.inputs.height, bent.inputs.crop], [768, 1344, 'disabled']);
+  // A picture that cannot be measured is cropped.
+  assert.equal(nodes(await make('gone.png'), 'ImageScale')[0].inputs.crop, 'center');
+});
+
+test('a step takes its shape from the picture, the step before or the model', async t => {
+  serve(t, { 'prev.png': await plain(1216, 832), 'up.png': await plain(600, 1200) });
+  const run = async (step, extra = {}) => {
+    const { prep } = await runStep({ chainStrategy: { mode: 'txt2img' }, ...step }, opts({ chained: ref('prev.png'), references: [ref('sq.png', { original: ref('up.png'), uses: { llm: true, controls: { depth: 'photo' } } })], ...extra }));
+    return [prep.params.width, prep.params.height, prep.params.sizeFrom];
+  };
+  const controls = [{ model: 'anima-lllite-depth-1.safetensors' }];
+  const tall = [720, 1456];
+  assert.deepEqual(await run({}), [1216, 832, 'previous'], 'no jump back to the default size');
+  assert.deepEqual(await run({ controls }), [...tall, 'control']);
+  assert.deepEqual(await run({ controls, sizeFrom: 'previous' }), [1216, 832, 'previous']);
+  assert.deepEqual(await run({ sizeFrom: 'picture' }), [...tall, 'picture']);
+  assert.deepEqual(await run({ controls, sizeFrom: 'default' }), [1024, 1024, 'default']);
+  assert.deepEqual(await run({ controls, sizeFrom: 'picture', params: { width: 832, height: 1216 } }), [832, 1216, 'fixed']);
+  assert.deepEqual(await run({ controls: [{ ...controls[0], picture: 'previous' }] }), [1216, 832, 'previous']);
+  assert.deepEqual(await run({}, { chained: null }), [1024, 1024, 'default']);
+});
+
+test('each image records the pictures as they were sent, and a large cut is warned about', async t => {
+  serve(t, { 'up.png': await plain(600, 1200) });
+  const references = [ref('sq.png', { original: ref('up.png'), uses: { llm: true, controls: { depth: 'photo' } } })];
+  const make = async fit => {
+    const r = await runStep({ controls: [{ model: 'anima-lllite-depth-1.safetensors', fit }], params: { width: 1024, height: 1024 } }, opts({ references }));
+    const [used] = generate.controlsUsed(r.prep);
+    assert.match(used.picture.url, /up\.png/);
+    return { used, warnings: r.prep.warnings, ...r };
+  };
+  const crop = await make('crop');
+  assert.deepEqual([crop.used.cut, crop.used.picture.width, crop.used.picture.height], [50, 600, 1200]);
+  assert.match(crop.warnings[0], /50% of the picture .* was cut off/);
+  const pad = await make('pad');
+  assert.equal(pad.used.empty, 50);
+  assert.match(pad.warnings[0], /covers only 50% of 1024×1024/);
+  const shown = await generate.picturesUsed(pad.step, pad.prep, { ...pad.ctx, cfg: { ...pad.cfg, promptRefinement: true } });
+  assert.deepEqual(shown.map(p => [p.use, p.width, p.height, /up\.png/.test(p.url)]), [['llm', 600, 1200, true]]);
+  assert.deepEqual(await generate.picturesUsed(pad.step, pad.prep, pad.ctx), [], 'nothing is shown to an LLM that is off');
 });
 
 test('the border a line detector draws is cut off before the padding', async t => {

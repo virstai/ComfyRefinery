@@ -208,12 +208,29 @@ the layout, so a ControlNet changes less. Open an image to see the maps it follo
 
 Pictures can have any size and shape. There is no need to crop them or add bars yourself.
 
-- **Leave Width and Height blank** in the step, and the image takes the shape of the ControlNet picture at the model's
-  usual size. This gives the best match.
-- **With a fixed size**, a pose, line art or ready-made map is kept whole and centred, with nothing drawn in the empty
-  part. Depth and tile fill the image, and the edges are cut off. **More → If the picture has another shape** changes it.
-- **Img2img** keeps the shape of the picture. An uploaded one is scaled to the step's size.
-- **Reference adapters** see the whole picture.
+**Image size** in the step decides the shape of the image:
+
+| Image size | The image takes |
+|---|---|
+| **Automatic** | the shape of the ControlNet picture, else that of the previous step's result, else the model's own size. This gives the best match |
+| **Fixed width and height** | the size you enter |
+| **Shape of the uploaded picture** | the shape of your picture, also when only the LLM or an adapter looks at it |
+| **Shape of the previous step's result** | the shape of the step before, whatever the ControlNet pictures look like |
+| **The model's own size** | the size the model is made for |
+
+Shapes are always drawn at the model's usual number of pixels. **Img2img** keeps the shape of the picture it starts from.
+
+**If the picture has another shape** on a ControlNet decides what happens when the two still differ:
+
+- **Keep the whole picture** is the default. A pose or line art has nothing drawn beside it. A depth map carries on at
+  the edges, as black bars would be drawn as walls. With a lot of added space that can show as stripes, and you get a
+  warning.
+- **Fill the image, cut off the edges** is the default for tile. A large cut gives a warning.
+- **Stretch it to fit** distorts the picture, and what is drawn from it.
+
+Both can also be changed between runs, under the step in the run view. Open an image to see its size, every picture it
+used and what was done to it. SD 1.5, SDXL and Flux adapters look at a square, so they get a copy with the sides filled
+in; everything else gets your picture as it is.
 
 ### Optional — Drawing from a picture
 
@@ -523,7 +540,7 @@ The SSE endpoints emit:
 | `video` | `{ step, iteration, url, seed, timings }` — final video URL for a video-step take |
 | `pose` | `{ step, iteration, url }` — extracted pose skeleton image |
 | `warning` | `{ step, iteration, message }` — non-fatal issue (e.g. unknown LoRA dropped) |
-| `review` | `{ step, iteration, verdict, diagnosis, timings, review?, seed?, loras?, poseUsed?, controlsUsed? }` — `review` is the reviewer's full answer; `controlsUsed` lists each ControlNet with its picture source, strength and map; `timings` is in ms: `{ prompt?, pose?, generate?, review?, switching?, total }` |
+| `review` | `{ step, iteration, verdict, diagnosis, timings, review?, seed?, loras?, poseUsed?, controlsUsed?, picturesUsed?, sizeUsed? }` — `review` is the reviewer's full answer; `controlsUsed` lists each ControlNet with its picture (`picture`, `fit` and how much was `cut`, left `empty` or `stretched`, in percent), strength and map; `picturesUsed` lists the other pictures (`use`: `llm`, `start` or `adapter`) and `sizeUsed` the size and what decided it; `timings` is in ms: `{ prompt?, pose?, generate?, review?, switching?, total }` |
 | `human_review` | `{ step, iteration, aiVerdict, aiDiagnosis }` |
 | `human_verdict` | `{ step, iteration, accepted, feedback }` |
 | `accepted_pending` | `{ step, iteration, gracePeriod, humanReview, maxIterations? }` |

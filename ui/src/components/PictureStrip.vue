@@ -158,14 +158,14 @@ defineExpose({ add, uploading });
   display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
 }
 .picture:hover, .picture.open { border-color: var(--accent); }
-.picture img { width: 100%; height: 48px; object-fit: cover; display: block; }
+.picture img { width: 100%; height: 64px; object-fit: contain; display: block; }
 .picture-caption {
   width: 100%; padding: 2px 4px; font-size: 10px; line-height: 1.3; text-align: center; color: var(--text);
   overflow-wrap: break-word;
 }
 .picture.unused img { opacity: .45; }
 .picture.unused .picture-caption { color: var(--warning, #d97706); }
-.picture-empty, .picture-add { border-style: dashed; height: 66px; color: var(--muted); }
+.picture-empty, .picture-add { border-style: dashed; height: 82px; color: var(--muted); }
 .picture-empty { border-color: var(--warning, #d97706); }
 .picture-empty > span:first-child, .picture-add > span:first-child { flex: 1; display: flex; align-items: center; font-size: 18px; }
 .picture-add .picture-caption { color: var(--muted); }

@@ -9,7 +9,7 @@ const { planControls, adapterFields } = require('../lib/controlNets');
 const { mapPreviewId, mapNodeId } = require('../workflows/lib/controls');
 const { LOCAL_PREAMBLE } = require('../services/skillRefresher');
 const png = require('../lib/png');
-const { planSizes, scaleStartImage } = require('../services/pictureSize');
+const { planSizes, pictureReader, fitEffect, scaleStartImage } = require('../services/pictureSize');
 const pose = require('../services/pose');
 const comfyui = require('../services/comfyui');
 const { catalogForArch, alwaysOnSection, addLoraTool, requestPoseTool, mergeLoras } = require('../lib/loraTools');
@@ -117,6 +117,8 @@ function buildReviewMessages(userPrompt, prompt, architecture, previousIteration
 const showsUnassigned = stepDef => stepDef.referenceStrategy?.visionNotes !== false;
 const guidanceRefs = (stepDef, ctx) => (ctx.references ?? []).filter(r => (r.uses ? r.uses.llm : showsUnassigned(stepDef)));
 
+const llmSeesPictures = cfg => cfg.llmExtras !== false && cfg.promptRefinement !== false;
+
 // What the user wants taken from each picture, as text next to the images.
 function guidanceText(refs, offset) {
   const notes = refs.map((r, i) => r.note && `- Image ${offset + i + 1}: ${r.note}`).filter(Boolean);
@@ -127,10 +129,24 @@ function guidanceText(refs, offset) {
 async function applySizes(params, stepDef, controls, ctx) {
   const start = startImage(stepDef, archMeta[ctx.modelConfig.architecture], ctx.chainedInputRef, ctx.references);
   Object.assign(params, await planSizes({
-    params, own: stepDef.params, controls, start, cfg: ctx.cfg,
+    params, own: stepDef.params, follow: stepDef.sizeFrom, controls, start, look: reader(ctx),
     startIsUpload: !!start && start.image !== fullPicture(ctx.chainedInputRef),
+    previous: fullPicture(ctx.chainedInputRef), upload: fullPicture(ctx.references?.[0]),
   }));
+  const warnings = [];
+  for (const c of controls) {
+    if (!c.size) continue;
+    c.effect = fitEffect(c.size, c.fit, params);
+    if (c.effect.cut >= NOTABLE_CUT) {
+      warnings.push(`${c.effect.cut}% of the picture for ControlNet "${c.entry.label}" was cut off to fill ${params.width}×${params.height}. Choose "Keep the whole picture", or let the image take the shape of the picture.`);
+    } else if (c.extend && c.effect.empty >= NOTABLE_PADDING) {
+      warnings.push(`The picture for ControlNet "${c.entry.label}" covers only ${100 - c.effect.empty}% of ${params.width}×${params.height}. The rest carries on its edges, which can show up as pillars or stripes. Set the image size to "Automatic" to avoid it.`);
+    }
+  }
+  return warnings;
 }
+const NOTABLE_CUT = 15, NOTABLE_PADDING = 35; // percent
+const reader = ctx => (ctx.readPicture ??= pictureReader(ctx.cfg));
 
 // Run the LLM to build/refine the prompt; return resolved generation params.
 async function prepare(stepDef, ctx, previousIterations, onToken) {
@@ -150,9 +166,9 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   // ctx.imageContext — already-decoded base64 strings (e.g. from A1111 init_images), used directly.
   // ctx.references  — ComfyUI input refs that must be fetched from ComfyUI first.
   // Both sources are combined; either can be empty.
-  const refs   = guidanceRefs(stepDef, ctx);
+  const refs   = llmSeesPictures(cfg) ? guidanceRefs(stepDef, ctx) : [];
   const direct = (showsUnassigned(stepDef) && ctx.imageContext) || [];
-  if (cfg.llmExtras !== false && cfg.promptRefinement !== false && (refs.length > 0 || direct.length > 0)) {
+  if (llmSeesPictures(cfg) && (refs.length > 0 || direct.length > 0)) {
     const fetched = await Promise.all(refs.map(fullPicture).map(async ref => {
       const url = `${cfg.comfyuiUrl}/view?filename=${encodeURIComponent(ref.filename)}&subfolder=${encodeURIComponent(ref.subfolder ?? '')}&type=${encodeURIComponent(ref.type ?? 'input')}`;
       const r = await fetch(url);
@@ -200,7 +216,7 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   // Prompt refinement disabled: pass the user prompt as-is, no LLM call.
   if (cfg.promptRefinement === false) {
     const params = { ...archDefaults, ...modelConfig, ...extraArgs, ...(stepDef.params ?? {}), positivePrompt: userPrompt };
-    await applySizes(params, stepDef, controls, ctx);
+    warnings.push(...await applySizes(params, stepDef, controls, ctx));
     return {
       prompt: userPrompt,
       params,
@@ -236,7 +252,7 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
     ...(stepDef.params ?? {}),
     positivePrompt: prompt,
   };
-  await applySizes(params, stepDef, controls, ctx);
+  warnings.push(...await applySizes(params, stepDef, controls, ctx));
 
   return { prompt, params, controls, loras, wantsPose, poseDescription, warnings };
 }
@@ -321,23 +337,30 @@ const ADAPTER_PARAM = {
 
 const activeControls = prepareResult => (prepareResult.controls ?? []).filter(c => c.image);
 
+// The pictures a reference adapter gets.
+function adapterPictures(stepDef, ctx) {
+  const arch = ctx.modelConfig?.architecture;
+  const meta = archMeta[arch];
+  if (!meta?.capabilities?.adapter || !ADAPTER_PARAM[arch]) return [];
+  const { chained, refs } = resolvePictures(stepDef, meta, ctx.chainedInputRef, ctx.references);
+  // IPAdapter and Redux look at a square; the others take the picture in its own shape.
+  const squareOnly = ['sd15', 'sdxl', 'flux'].includes(arch);
+  return [
+    ...(chained && imageMode(stepDef, true, meta) === 'adapter' ? [chained] : []),
+    ...(stepDef.referenceStrategy?.diffusion?.mode === 'adapter' ? refs : []),
+  ].map(r => (squareOnly ? r : { ...fullPicture(r), ...(r.weight != null ? { weight: r.weight } : {}) }));
+}
+
 // Build the ComfyUI workflow graph for this iteration.
 function buildComfyWorkflow(stepDef, prepareResult, ctx) {
   const arch  = ctx.modelConfig?.architecture;
   const meta  = archMeta[arch];
-  const { chained, refs } = resolvePictures(stepDef, meta, ctx.chainedInputRef, ctx.references);
   const start = startImage(stepDef, meta, ctx.chainedInputRef, ctx.references);
 
-  // IPAdapter and Redux look at a square; the others take the picture in its own shape.
-  const squareOnly = ['sd15', 'sdxl', 'flux'].includes(arch);
-  const asNeeded   = r => (squareOnly ? r : { ...fullPicture(r), ...(r.weight != null ? { weight: r.weight } : {}) });
-  const adapterImages = [
-    ...(chained && imageMode(stepDef, true, meta) === 'adapter' ? [chained] : []),
-    ...(stepDef.referenceStrategy?.diffusion?.mode === 'adapter' ? refs : []),
-  ].map(asNeeded);
-  const adapterParam = meta?.capabilities?.adapter && ADAPTER_PARAM[arch];
+  const adapterParam  = ADAPTER_PARAM[arch];
+  const adapterImages = adapterPictures(stepDef, ctx);
   const controls     = activeControls(prepareResult)
-    .map(({ image, entry, preprocessor, wholePicture, invert, fit, padWhite, size, strength, endPercent }) => ({ image, model: entry.filename, controlLora: entry.folder === 'loras', preprocessor, wholePicture, invert, fit, padWhite, size, strength, endPercent }));
+    .map(({ image, entry, slot, isMap, preprocessor, wholePicture, invert, fit, extend, padWhite, size, strength, endPercent }) => ({ image, model: entry.filename, controlLora: entry.folder === 'loras', preprocessor, wholePicture, invert, fit, extend, padWhite, trim: slot === 'lines' && !isMap, size, strength, endPercent }));
 
   const { workflow } = buildArchWorkflow(ctx.modelConfig, {
     ...prepareResult.params,
@@ -358,11 +381,30 @@ function pictureUsed(stepDef, ctx) {
   return { mode: view.mode, source, ...(view.amountLabel ? { amountLabel: view.amountLabel, amount: view.amount } : {}) };
 }
 
+const imageUrl = r => `/api/image?filename=${encodeURIComponent(r.filename)}&subfolder=${encodeURIComponent(r.subfolder ?? '')}&type=${encodeURIComponent(r.type ?? 'input')}`;
+
+// The pictures of this iteration besides those of its ControlNets, exactly as they were sent:
+// [{ use: 'llm' | 'start' | 'adapter', url, width, height, squared? }].
+async function picturesUsed(stepDef, prepareResult, ctx) {
+  const meta  = archMeta[ctx.modelConfig?.architecture];
+  const start = startImage(stepDef, meta, ctx.chainedInputRef, ctx.references);
+  const list  = [
+    ...(llmSeesPictures(ctx.cfg) ? guidanceRefs(stepDef, ctx) : []).map(r => ({ use: 'llm', ref: fullPicture(r) })),
+    ...(start ? [{ use: 'start', ref: start.image }] : []),
+    ...adapterPictures(stepDef, ctx).map(r => ({ use: 'adapter', ref: r, squared: !!r.original })),
+  ];
+  return Promise.all(list.map(async ({ use, ref, squared }) => {
+    const pic = await reader(ctx)(ref);
+    return { use, url: imageUrl(ref), ...(pic ? { width: pic.width, height: pic.height } : {}), ...(squared ? { squared } : {}) };
+  }));
+}
+
 // The ControlNets of this iteration, for the record. `maps`: previews from the run, by node id.
 function controlsUsed(prepareResult, maps = {}) {
   return activeControls(prepareResult).map((c, n) => {
     const map = maps[mapPreviewId(n)];
     return { label: c.entry.label, source: c.source, strength: c.strength,
+      ...(c.size ? { picture: { url: imageUrl(c.image), ...c.size }, fit: c.fit, ...c.effect } : {}),
       ...(map ? { mapUrl: `/api/image?filename=${encodeURIComponent(map.filename)}&subfolder=${encodeURIComponent(map.subfolder ?? '')}&type=temp` } : {}) };
   });
 }
@@ -395,4 +437,4 @@ function reviewMessages(stepDef, prepareResult, ctx, imageBase64, previousIterat
   );
 }
 
-module.exports = { pictureUsed, controlsUsed, mapWarnings, guidanceRefs, label, prepare, prePass, buildComfyWorkflow, reviewMessages };
+module.exports = { pictureUsed, picturesUsed, controlsUsed, mapWarnings, guidanceRefs, label, prepare, prePass, buildComfyWorkflow, reviewMessages };

@@ -134,14 +134,30 @@
             <div class="val">{{ pictureUsedText(displayed.iteration.pictureUsed) }}</div>
           </div>
 
-          <!-- ControlNets and the maps they followed -->
+          <!-- Its size, and the pictures exactly as they were used -->
+          <div v-if="displayed.iteration.sizeUsed" class="detail-field">
+            <label>Size</label>
+            <div class="val">{{ sizeUsedText(displayed.iteration.sizeUsed) }}</div>
+          </div>
+          <div v-if="displayed.iteration.picturesUsed?.length" class="detail-field">
+            <label>Pictures used</label>
+            <div v-for="(p, i) in displayed.iteration.picturesUsed" :key="i" class="val control-used">
+              <a :href="p.url" target="_blank" title="The picture as it was used"><img :key="p.url" :src="p.url" alt="" @error="$event.target.style.display = 'none'"></a>
+              <span>{{ pictureLine(p) }}</span>
+            </div>
+          </div>
+
+          <!-- ControlNets, their pictures and the maps they followed -->
           <div v-if="displayed.iteration.controlsUsed?.length" class="detail-field">
             <label>ControlNets</label>
             <div v-for="(c, i) in displayed.iteration.controlsUsed" :key="i" class="val control-used">
+              <a v-if="c.picture" :href="c.picture.url" target="_blank" title="The picture it was given">
+                <img :key="c.picture.url" :src="c.picture.url" alt="Its picture" @error="$event.target.style.display = 'none'">
+              </a>
               <a v-if="c.mapUrl" :href="c.mapUrl" target="_blank" title="The map it followed">
                 <img :key="c.mapUrl" :src="c.mapUrl" alt="Control map" @error="$event.target.style.display = 'none'">
               </a>
-              <span>{{ c.label }} · {{ (CONTROL_SOURCES[c.source] ?? c.source).toLowerCase() }}, strength {{ c.strength }}</span>
+              <span>{{ c.label }} · {{ (CONTROL_SOURCES[c.source] ?? c.source).toLowerCase() }}, strength {{ c.strength }}<br v-if="c.picture">{{ fitText(c) }}</span>
             </div>
           </div>
 
@@ -256,7 +272,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { genState, submitHumanReview, refuseAccepted, selectIteration, rerunFrom, addVideoStep } from '../stores/generate.js';
 import { timingRows } from '../timing.js';
-import { pictureUsedText } from '../picture.js';
+import { pictureUsedText, pictureLine, sizeUsedText, fitText } from '../picture.js';
 import { CONTROL_SOURCES } from '../controls.js';
 import { configState } from '../stores/config.js';
 

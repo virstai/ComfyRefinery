@@ -2,7 +2,9 @@
 // { llm, start, adapter, video, controls: { <slot>: 'photo' | 'map' } }; see src/lib/controlNets.js.
 import { api } from './api.js';
 
-export const pictureUrl = ref =>
+// The picture as it was added; `filename` can be a square copy made for adapters.
+export const pictureUrl = r => fileUrl(r.original ?? r);
+const fileUrl = ref =>
   `/api/image?filename=${encodeURIComponent(ref.filename)}&subfolder=${encodeURIComponent(ref.subfolder ?? '')}&type=${encodeURIComponent(ref.type ?? 'input')}`;
 
 export async function uploadPictures(files) {

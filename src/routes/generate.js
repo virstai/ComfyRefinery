@@ -15,7 +15,7 @@ const steps   = require('../steps');
 const { archMeta } = require('../workflows');
 const { parseReview } = require('../lib/parsers');
 const { createTimer } = require('../services/timing');
-const { pictureView, applyChoice, checkChoice, imageMode } = require('../lib/picture');
+const { pictureView, sizeView, applyChoice, checkChoice, imageMode } = require('../lib/picture');
 const { uploadReference } = require('../services/referenceUpload');
 const { controlsView, checkControlChoice, applyControlChoices, cleanReferences } = require('../lib/controlNets');
 
@@ -74,7 +74,8 @@ const metaFor = (stepDef, cfg) => archMeta[cfg.models?.[stepDef.modelId]?.archit
 function stepPicture(stepDef, index, stepData, cfg) {
   const view     = pictureView(stepDef, index, metaFor(stepDef, cfg));
   const controls = controlsView(stepDef, index, cfg);
-  return (view || controls.length) ? { ...view, controls, changed: !!stepData.picture } : null;
+  const size     = sizeView(stepDef, index, metaFor(stepDef, cfg));
+  return (view || size || controls.length) ? { ...view, controls, size, changed: !!stepData.picture } : null;
 }
 
 // A session's own picture and ControlNet choices, laid over the workflow's step.
@@ -238,11 +239,16 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
       const timings     = timer.result();
       const pictureUsed = stepType.pictureUsed?.(stepDef, ctx) ?? null;
       const controls    = stepType.controlsUsed?.(prepResult, maps) ?? [];
+      const pictures    = await stepType.picturesUsed?.(stepDef, prepResult, ctx) ?? [];
+      const { width, height, sizeFrom } = prepResult.params ?? {};
+      const sizeUsed    = sizeFrom ? { width, height, from: sizeFrom } : null;
       emit(res, 'review', { step: stepIndex, iteration: iterNum, verdict, diagnosis, timings,
         ...(reviewText ? { review: reviewText } : {}),
         ...(prepResult.params?.seed != null ? { seed: prepResult.params.seed } : {}),
         ...(pictureUsed ? { pictureUsed } : {}),
         ...(controls.length ? { controlsUsed: controls } : {}),
+        ...(pictures.length ? { picturesUsed: pictures } : {}),
+        ...(sizeUsed ? { sizeUsed } : {}),
         ...(prepResult.loras?.length ? { loras: prepResult.loras } : {}),
         ...(prepResult.poseImageUrl  ? { poseUsed: true }          : {}) });
 
@@ -250,6 +256,8 @@ async function _runIterativeLoop(stepType, stepDef, stepIndex, session, ctx, cfg
       if (prepResult.params?.seed != null) iteration.seed = prepResult.params.seed;
       if (pictureUsed) iteration.pictureUsed = pictureUsed;
       if (controls.length) iteration.controlsUsed = controls;
+      if (pictures.length) iteration.picturesUsed = pictures;
+      if (sizeUsed) iteration.sizeUsed = sizeUsed;
       if (prepResult.loras?.length) iteration.loras = prepResult.loras;
       if (prepResult.poseImageUrl) {
         iteration.poseUsed     = true;
@@ -984,8 +992,8 @@ router.put('/sessions/:id/steps/:index/steering', (req, res) => {
 
 // PUT /api/generate/sessions/:id/steps/:index/picture { source?, amount? } — which picture
 // a generate step works from ('previous' | 'reference' | 'both') and its denoise/strength,
-// for this session's next runs. With { control: i, source?, strength? } it sets the picture and
-// strength of the step's i-th ControlNet instead. An empty body goes back to the workflow's settings.
+// for this session's next runs. { size } picks what decides its size (see sizeView in lib/picture.js).
+// With { control: i, source?, strength?, fit? } it changes the step's i-th ControlNet instead. An empty body goes back to the workflow's settings.
 router.put('/sessions/:id/steps/:index/picture', (req, res) => {
   const session = sessions.get(req.params.id) ?? db.loadSession(req.params.id);
   if (!session) return res.status(404).json({ error: 'Session not found' });
@@ -1004,7 +1012,7 @@ router.put('/sessions/:id/steps/:index/picture', (req, res) => {
       const set = checkControlChoice(body, controlsView(stepDef, index, cfg).find(c => c.index === body.control));
       st.picture = { ...st.picture, controls: { ...own, [body.control]: { ...own[body.control], ...set } } };
     } else {
-      const choice = checkChoice(body, pictureView(stepDef, index, metaFor(stepDef, cfg)));
+      const choice = checkChoice(body, pictureView(stepDef, index, metaFor(stepDef, cfg)), sizeView(stepDef, index, metaFor(stepDef, cfg)));
       if (Object.keys(choice).length) st.picture = { ...st.picture, ...choice }; else delete st.picture;
     }
   } catch (err) { return res.status(400).json({ error: err.message }); }

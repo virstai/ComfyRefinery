@@ -29,11 +29,18 @@
         <p v-if="step.swapped" class="hint">{{ step.swapped }}</p>
 
         <div class="row">
-          <label>Width  <input type="number" v-model.number="step.width"  step="64" :placeholder="archDefault(si, 'width')"></label>
-          <label>Height <input type="number" v-model.number="step.height" step="64" :placeholder="archDefault(si, 'height')"></label>
+          <label v-if="step.imageMode !== 'init-image'">Image size
+            <select v-model="step.sizeFrom">
+              <option v-for="o in sizeOptions(si)" :key="o" :value="o">{{ SIZE_LABELS[o] }}</option>
+            </select>
+          </label>
+          <template v-if="step.sizeFrom === 'fixed' || step.imageMode === 'init-image'">
+            <label>Width  <input type="number" v-model.number="step.width"  step="64" :placeholder="archDefault(si, 'width')"></label>
+            <label>Height <input type="number" v-model.number="step.height" step="64" :placeholder="archDefault(si, 'height')"></label>
+          </template>
           <label>Steps  <input type="number" v-model.number="step.steps"  min="1"   :placeholder="archDefault(si, 'steps')"></label>
         </div>
-        <p v-if="sizeHint(step)" class="hint">{{ sizeHint(step) }}</p>
+        <p class="hint" style="margin-bottom:12px">{{ sizeHint(si) }}</p>
         <div class="row">
           <label v-if="showCfg(si)">CFG scale
             <input type="number" v-model.number="step.cfgScale" step="0.5" :placeholder="archDefault(si, 'cfgScale')">
@@ -312,7 +319,7 @@
 
 <script setup>
 import { reactive, computed, watch, ref, onMounted } from 'vue';
-import { SOURCE_LABELS } from '../picture.js';
+import { SOURCE_LABELS, SIZE_LABELS } from '../picture.js';
 import ControlNetCards from './ControlNetCards.vue';
 import { controlFromDef, controlToDef, fitsArch, sizeProblem, sameKindFor } from '../controls.js';
 import { componentState, scanComponents, saveWorkflow, deleteWorkflow, loadLoras } from '../stores/config.js';
@@ -344,7 +351,7 @@ function lorasForStep(si) {
 function blankGenerateStep(later = false) {
   return {
     type: 'generate',
-    modelId: '', width: '', height: '', steps: '', cfgScale: '', guidance: '',
+    modelId: '', sizeFrom: 'auto', width: '', height: '', steps: '', cfgScale: '', guidance: '',
     sampler: '', scheduler: '', negativePrompt: '', refinerSwitchAt: '',
     maxIterations: '', humanReview: false, gracePeriod: '',
     imageMode: later ? 'init-image' : 'txt2img', pictureSource: '', imageDenoise: '', adapterModel: '', adapterWeight: '',
@@ -434,6 +441,7 @@ function stepFromDef(s) {
   return {
     type:           'generate',
     modelId:        s.modelId              ?? '',
+    sizeFrom:       s.params?.width || s.params?.height ? 'fixed' : s.sizeFrom ?? 'auto',
     width:          s.params?.width        ?? '',
     height:         s.params?.height       ?? '',
     steps:          s.params?.steps        ?? '',
@@ -524,13 +532,21 @@ function pictureSource(si) {
   return options.includes(chosen) ? chosen : options.includes('both') ? 'both' : 'previous';
 }
 
+const sizeOptions = si => ['auto', 'fixed', 'picture', ...(si > 0 ? ['previous'] : []), 'default'];
+
 // Pictures come in any shape; what that does to the image depends on how they are used.
-function sizeHint(step) {
+function sizeHint(si) {
+  const step = form.steps[si];
   if (step.imageMode === 'init-image') return 'The image keeps the shape of the picture it starts from. For an uploaded picture, width and height set how large it gets.';
-  if (!step.controls.some(c => c.model && !['draft', 'off'].includes(c.picture))) return '';
-  return step.width && step.height
-    ? 'Clear width and height to give the image the shape of the ControlNet picture, so nothing has to be cut off or left empty.'
-    : 'Left blank, the image takes the shape of the ControlNet picture.';
+  const control = step.controls.some(c => c.model && !['draft', 'off'].includes(c.picture));
+  const other   = si > 0 ? "the previous step's result" : "the model's own size";
+  return {
+    auto:     control ? `Takes the shape of the ControlNet picture. Without one: ${other}.` : si > 0 ? "Takes the shape of the previous step's result." : "The model's own size. A ControlNet in this step gives it the shape of its picture.",
+    fixed:    control ? 'Pictures of another shape are fitted, see the ControlNets below. If you leave width or height blank, it follows from the shape of the picture.' : (si > 0 ? "If you leave width or height blank, it follows from the shape of the previous step's result." : 'Enter both.'),
+    picture:  "Takes the shape of the uploaded picture, also when only the LLM or an adapter looks at it. Without one: the model's own size.",
+    previous: "Takes the shape of the previous step's result. Pictures of another shape are fitted, see the ControlNets below.",
+    default:  'Always the size the model is made for. Pictures of another shape are fitted.',
+  }[step.sizeFrom];
 }
 
 const amountHint = si => ({
@@ -695,6 +711,8 @@ async function save() {
     // Fall back to txt2img if the chosen mode requires a capability the model lacks
     const imageMode = s.imageMode === 'adapter' && !caps.adapter ? 'txt2img' : (s.imageMode || 'txt2img');
 
+    const ownSize   = s.sizeFrom === 'fixed' || imageMode === 'init-image';
+
     // Chain strategy (only meaningful when not the first step)
     const chainStrategy = si > 0 ? {
       mode: imageMode,
@@ -705,8 +723,8 @@ async function save() {
       type:    'generate',
       modelId: s.modelId,
       params: {
-        ...(s.width          !== '' && { width:          Number(s.width) }),
-        ...(s.height         !== '' && { height:         Number(s.height) }),
+        ...(ownSize && s.width  !== '' && { width:       Number(s.width) }),
+        ...(ownSize && s.height !== '' && { height:      Number(s.height) }),
         ...(s.steps          !== '' && { steps:          Number(s.steps) }),
         ...(s.cfgScale       !== '' && { cfgScale:       Number(s.cfgScale) }),
         ...(s.guidance       !== '' && { guidance:       Number(s.guidance) }),
@@ -715,6 +733,7 @@ async function save() {
         ...(s.negativePrompt       && { negativePrompt:  s.negativePrompt }),
         ...(s.refinerSwitchAt !== '' && { refinerSwitchAt: Number(s.refinerSwitchAt) }),
       },
+      ...(!ownSize && s.sizeFrom !== 'auto' && { sizeFrom: s.sizeFrom }),
       ...(chainStrategy && { chainStrategy }),
       ...(si > 0 && imageMode !== 'txt2img' && { pictureSource: pictureSource(si) }),
       review,

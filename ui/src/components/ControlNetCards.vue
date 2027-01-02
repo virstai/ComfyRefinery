@@ -42,20 +42,21 @@
             <option v-for="p in otherPreprocessors(c)" :key="p" :value="p">{{ preprocessorLabel(p) }}</option>
           </select>
         </label>
+        <label v-if="c.model && c.picture !== 'draft'">If the picture has another shape
+          <select v-model="c.fit">
+            <option value="">{{ FIT_LABELS[defaultFit(slotOf(c))] }} (default)</option>
+            <option v-for="f in otherFits(c)" :key="f" :value="f">{{ FIT_LABELS[f] }}</option>
+          </select>
+        </label>
         <label>Strength
           <input type="number" v-model.number="c.strength" min="0" max="2" step="0.05" :placeholder="entry(c)?.strength ?? 0.9">
         </label>
       </div>
-      <details class="control-more" :open="c.endPercent !== '' || !!c.fit">
+      <p v-if="c.model && c.picture !== 'draft'" class="hint">{{ fitHint(c) }}</p>
+      <details v-if="!isControlLora(entry(c))" class="control-more" :open="c.endPercent !== ''">
         <summary class="hint">More</summary>
-        <label v-if="!isControlLora(entry(c))">End at (0–1) <span class="hint">1 follows the picture to the last step. Lower lets go earlier, for freer details</span>
+        <label>End at (0–1) <span class="hint">1 follows the picture to the last step. Lower lets go earlier, for freer details</span>
           <input type="number" v-model.number="c.endPercent" min="0.1" max="1" step="0.05" :placeholder="entry(c)?.endPercent ?? 1">
-        </label>
-        <label v-if="c.model && c.picture !== 'draft'">If the picture has another shape
-          <select v-model="c.fit">
-            <option value="">{{ FIT_LABELS[defaultFit(slotOf(c))] }} (default)</option>
-            <option :value="otherFit(c)">{{ FIT_LABELS[otherFit(c)] }}</option>
-          </select>
         </label>
       </details>
 
@@ -129,7 +130,12 @@ function problem(c) {
 }
 
 const slotOf = c => slotFor(c, entry(c), componentState.kinds);
-const otherFit = c => (defaultFit(slotOf(c)) === 'pad' ? 'crop' : 'pad');
+const otherFits = c => Object.keys(FIT_LABELS).filter(f => f !== defaultFit(slotOf(c)));
+const fitHint = c => ({
+  pad:     ['depth', 'tile'].includes(slotOf(c)) ? 'The whole picture is used. If the image is wider or taller, the edges of the picture are carried on.' : 'The whole picture is used. If the image is wider or taller, the rest stays empty.',
+  crop:    'The picture fills the image. What sticks out is cut off.',
+  stretch: 'The picture is squeezed or widened to the image, and so is what is drawn from it.',
+}[c.fit || defaultFit(slotOf(c))]);
 const shared = c => props.controls.filter(o => o.model && o.picture === 'upload' && slotOf(o) === slotOf(c)).length > 1;
 
 function explain(c) {

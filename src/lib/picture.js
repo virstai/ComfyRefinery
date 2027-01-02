@@ -88,9 +88,27 @@ function pictureView(stepDef, index, meta) {
   return view;
 }
 
-// Checks a choice made in the run view. Returns { source?, amount? }, or throws.
-function checkChoice({ source, amount } = {}, view) {
+// What decides a step's size when it does not start from a picture: { value, options, width?, height? }.
+// 'fixed' is the size set in the workflow; the others are the step's `sizeFrom`. Null when the
+// picture it starts from decides.
+function sizeView(stepDef, index, meta) {
+  if (stepDef.type !== 'generate' || imageMode(stepDef, index > 0, meta) === 'init-image') return null;
+  const { width, height } = stepDef.workflowSize ?? stepDef.params ?? {};
+  const fixed = !!(width || height);
+  return {
+    value: fixed && !stepDef.workflowSize ? 'fixed' : stepDef.sizeFrom ?? 'auto',
+    options: [...(fixed ? ['fixed'] : []), 'auto', 'picture', ...(index > 0 ? ['previous'] : []), 'default'],
+    ...(fixed ? { width: width || null, height: height || null } : {}),
+  };
+}
+
+// Checks a choice made in the run view. Returns { source?, amount?, size? }, or throws.
+function checkChoice({ source, amount, size } = {}, view, sizes) {
   const out = {};
+  if (size != null) {
+    if (!sizes?.options.includes(size)) throw new Error(`This step cannot take its size from "${size}"`);
+    out.size = size;
+  }
   if (source != null) {
     if (!view?.options?.includes(source)) throw new Error(`This step cannot use "${source}" as its picture`);
     out.source = source;
@@ -111,6 +129,10 @@ function applyChoice(stepDef, index, meta, choice) {
   const mode  = imageMode(stepDef, later, meta);
   const out   = { ...stepDef };
   if (later && choice.source) out.pictureSource = choice.source;
+  if (choice.size && choice.size !== 'fixed' && mode !== 'init-image') {
+    const { width, height, ...params } = stepDef.params ?? {};
+    Object.assign(out, { params, sizeFrom: choice.size, ...(width || height ? { workflowSize: { width, height } } : {}) });
+  }
   if (mode === 'init-image' && choice.amount != null) {
     if (later) out.chainStrategy = { mode, ...stepDef.chainStrategy, denoise: choice.amount };
     else out.referenceStrategy = { ...stepDef.referenceStrategy, diffusion: { ...stepDef.referenceStrategy.diffusion, denoise: choice.amount } };
@@ -118,4 +140,4 @@ function applyChoice(stepDef, index, meta, choice) {
   return out;
 }
 
-module.exports = { refsFor, fullPicture, referenceMode, imageMode, pictureSource, resolvePictures, startImage, pictureView, applyChoice, checkChoice };
+module.exports = { refsFor, fullPicture, referenceMode, imageMode, pictureSource, resolvePictures, startImage, pictureView, sizeView, applyChoice, checkChoice };
