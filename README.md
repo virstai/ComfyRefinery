@@ -202,6 +202,17 @@ made yourself are used as they are. **Strength** sets how firmly the picture is 
 the steps it is active for. In a step that also starts from a picture (img2img), that picture already fixes most of
 the layout, so a ControlNet changes less. Open an image to see the maps it followed.
 
+### Pictures of different sizes
+
+Pictures can have any size and shape. There is no need to crop them or add bars yourself.
+
+- **Leave Width and Height blank** in the step, and the image takes the shape of the ControlNet picture at the model's
+  usual size. This gives the best match.
+- **With a fixed size**, a pose, line art or ready-made map is kept whole and centred, with nothing drawn in the empty
+  part. Depth and tile fill the image, and the edges are cut off. **More → If the picture has another shape** changes it.
+- **Img2img** keeps the shape of the picture. An uploaded one is scaled to the step's size.
+- **Reference adapters** see the whole picture.
+
 ### Optional — Drawing from a picture
 
 Separately from ControlNets, each generate step has an **Image inputs** section. **Draw from a picture** sets how:
@@ -491,7 +502,7 @@ SSE events, replaying full history first.
   is converted, or `"map"`, which is used as it is. `GET /api/sessions/workflows/:id/inputs` lists what a workflow takes.
 - Without `uses`, a reference is used for everything the workflow takes uploads for, and shown to the LLM unless the
   step has `referenceStrategy.visionNotes: false`.
-- `original` is the picture as uploaded; `filename` is the copy padded to a square for adapters.
+- `original` is the picture as uploaded; `filename` is a square copy for IPAdapter and Redux.
 - `weight` is for the adapter and `note` for the LLM.
 
 The SSE endpoints emit:

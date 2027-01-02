@@ -9,6 +9,7 @@ const { planControls, adapterFields } = require('../lib/controlNets');
 const { mapPreviewId } = require('../workflows/lib/controls');
 const { LOCAL_PREAMBLE } = require('../services/skillRefresher');
 const png = require('../lib/png');
+const { planSizes, scaleStartImage } = require('../services/pictureSize');
 const pose = require('../services/pose');
 const { catalogForArch, alwaysOnSection, addLoraTool, requestPoseTool, mergeLoras } = require('../lib/loraTools');
 
@@ -121,6 +122,15 @@ function guidanceText(refs, offset) {
   return 'Reference images for composition guidance:' + (notes.length ? `\nWhat to take from them:\n${notes.join('\n')}` : '');
 }
 
+// Fits the step's size to the pictures it works from, and the other way round.
+async function applySizes(params, stepDef, controls, ctx) {
+  const start = startImage(stepDef, archMeta[ctx.modelConfig.architecture], ctx.chainedInputRef, ctx.references);
+  Object.assign(params, await planSizes({
+    params, own: stepDef.params, controls, start, cfg: ctx.cfg,
+    startIsUpload: !!start && start.image !== fullPicture(ctx.chainedInputRef),
+  }));
+}
+
 // Run the LLM to build/refine the prompt; return resolved generation params.
 async function prepare(stepDef, ctx, previousIterations, onToken) {
   const { userPrompt, modelConfig, skillId, cfg } = ctx;
@@ -189,6 +199,7 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
   // Prompt refinement disabled: pass the user prompt as-is, no LLM call.
   if (cfg.promptRefinement === false) {
     const params = { ...archDefaults, ...modelConfig, ...extraArgs, ...(stepDef.params ?? {}), positivePrompt: userPrompt };
+    await applySizes(params, stepDef, controls, ctx);
     return {
       prompt: userPrompt,
       params,
@@ -224,6 +235,7 @@ async function prepare(stepDef, ctx, previousIterations, onToken) {
     ...(stepDef.params ?? {}),
     positivePrompt: prompt,
   };
+  await applySizes(params, stepDef, controls, ctx);
 
   return { prompt, params, controls, loras, wantsPose, poseDescription, warnings };
 }
@@ -271,13 +283,16 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
   const { chained, refs } = resolvePictures(stepDef, meta, ctx.chainedInputRef, ctx.references);
   const start = startImage(stepDef, meta, ctx.chainedInputRef, ctx.references);
 
+  // IPAdapter and Redux look at a square; the others take the picture in its own shape.
+  const squareOnly = ['sd15', 'sdxl', 'flux'].includes(arch);
+  const asNeeded   = r => (squareOnly ? r : { ...fullPicture(r), ...(r.weight != null ? { weight: r.weight } : {}) });
   const adapterImages = [
     ...(chained && imageMode(stepDef, true, meta) === 'adapter' ? [chained] : []),
     ...(stepDef.referenceStrategy?.diffusion?.mode === 'adapter' ? refs : []),
-  ];
+  ].map(asNeeded);
   const adapterParam = meta?.capabilities?.adapter && ADAPTER_PARAM[arch];
   const controls     = activeControls(prepareResult)
-    .map(({ image, entry, preprocessor, invert, strength, endPercent }) => ({ image, model: entry.filename, preprocessor, invert, strength, endPercent }));
+    .map(({ image, entry, preprocessor, invert, fit, padWhite, size, strength, endPercent }) => ({ image, model: entry.filename, preprocessor, invert, fit, padWhite, size, strength, endPercent }));
 
   const { workflow } = buildArchWorkflow(ctx.modelConfig, {
     ...prepareResult.params,
@@ -286,7 +301,7 @@ function buildComfyWorkflow(stepDef, prepareResult, ctx) {
     ...(prepareResult.loras?.length ? { loras: prepareResult.loras } : {}),
     ...(controls.length ? { controls } : {}),
   });
-  return workflow;
+  return start && prepareResult.params.initSize ? scaleStartImage(workflow, prepareResult.params.initSize) : workflow;
 }
 
 // What this iteration works from, for the record: { mode, source, amountLabel?, amount? } or null.

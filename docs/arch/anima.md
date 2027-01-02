@@ -106,7 +106,8 @@ There are three ways to control a pose, from strongest to weakest:
    follows that pose. **When** decides if this happens for every image or only when the LLM asks for it. If no person
    is found in the draft, the step stops with an error.
 
-`anima-lllite-pose-1` is weak: it nudges the stance and does not fix hands or exact gestures.
+`anima-lllite-pose-1` is weak: it nudges the stance, does not fix hands or exact gestures, and can ignore the pose
+entirely. Describe the pose in the prompt as well, or use one of the stronger ways above.
 
 ### 3D pose and regional maps
 
@@ -119,7 +120,7 @@ colours which area each subject fills.
 | `anima_3dpose_outline_7000` | the same with coloured outlines | 1.0 | 1.0 |
 | `anima_regional_4335` | one flat colour per subject or object, black for the rest | 1.0 | 1.0 for strict shapes, 0.3 for loose placement |
 
-1. Make the map in the same aspect ratio as the output, and save it as an image.
+1. Make the map and save it as an image. Leave **Width** and **Height** blank in the step to get an image of the same shape.
    [ComfyUI_toyxyz_test_nodes](https://github.com/toyxyz/ComfyUI_toyxyz_test_nodes) has a **3D Pose Editor** and a
    **Region painter** for this. You only need that pack to make maps, and any drawing or 3D program works too.
 2. Add the weights to the step as described above. The box in the prompt bar is called **3D pose map** or
@@ -138,6 +139,7 @@ knight on the left, a fox on the right". The weights carry Anima Base's non-comm
 | the ControlNet has little effect | the step also starts from a picture (img2img): raise **Denoise**, or set **Draw from a picture** to *None*. The `-1` pose file is weak by itself |
 | a warning says no person was found | the pose could not be read from the picture. If it already is a pose skeleton, tick *This is already a pose skeleton* |
 | the result copies too much | lower **Strength** or **End at** |
+| the image has bars or the figure is cut off | clear **Width** and **Height** in the step so the image takes the shape of the picture, and upload the picture without added bars |
 | a file is missing from the list | it is in `models/model_patches/`; press **Rescan** on the Components page |
 | a file is not recognised | set **What it follows** on the Components page |
 | an error about a missing node | `comfyui_controlnet_aux` is installed and ComfyUI was restarted |

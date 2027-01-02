@@ -15,7 +15,8 @@ const steps   = require('../steps');
 const { archMeta } = require('../workflows');
 const { parseReview } = require('../lib/parsers');
 const { createTimer } = require('../services/timing');
-const { pictureView, applyChoice, checkChoice } = require('../lib/picture');
+const { pictureView, applyChoice, checkChoice, imageMode } = require('../lib/picture');
+const { uploadReference } = require('../services/referenceUpload');
 const { controlsView, checkControlChoice, applyControlChoices, cleanReferences } = require('../lib/controlNets');
 
 const sessions           = new Map(); // active sessions (in-memory cache)
@@ -324,7 +325,10 @@ async function runGenerateStep(stepDef, stepIndex, session, ctx, cfg, res, isKil
       const imgRes    = await fetch(fetchUrl);
       if (imgRes.ok) {
         const buffer = Buffer.from(await imgRes.arrayBuffer());
-        ctx = { ...ctx, chainedInputRef: await comfyui.uploadImage(buffer, filename) };
+        // An adapter that looks at a square needs the square copy of it as well.
+        const meta   = archMeta[modelConfig.architecture];
+        const square = stepDef.type === 'generate' && meta?.adapterFile && imageMode(stepDef, true, meta) === 'adapter';
+        ctx = { ...ctx, chainedInputRef: await (square ? uploadReference(buffer, filename) : comfyui.uploadImage(buffer, filename)) };
       }
     } catch { /* chaining is best-effort */ }
   }

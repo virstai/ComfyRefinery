@@ -33,6 +33,7 @@
           <label>Height <input type="number" v-model.number="step.height" step="64" :placeholder="archDefault(si, 'height')"></label>
           <label>Steps  <input type="number" v-model.number="step.steps"  min="1"   :placeholder="archDefault(si, 'steps')"></label>
         </div>
+        <p v-if="sizeHint(step)" class="hint">{{ sizeHint(step) }}</p>
         <div class="row">
           <label v-if="showCfg(si)">CFG scale
             <input type="number" v-model.number="step.cfgScale" step="0.5" :placeholder="archDefault(si, 'cfgScale')">
@@ -521,6 +522,15 @@ function pictureSource(si) {
   const options = pictureOptions(si);
   const chosen  = form.steps[si].pictureSource;
   return options.includes(chosen) ? chosen : options.includes('both') ? 'both' : 'previous';
+}
+
+// Pictures come in any shape; what that does to the image depends on how they are used.
+function sizeHint(step) {
+  if (step.imageMode === 'init-image') return 'The image keeps the shape of the picture it starts from. For an uploaded picture, width and height set how large it gets.';
+  if (!step.controls.some(c => c.model && !['draft', 'off'].includes(c.picture))) return '';
+  return step.width && step.height
+    ? 'Clear width and height to give the image the shape of the ControlNet picture, so nothing has to be cut off or left empty.'
+    : 'Left blank, the image takes the shape of the ControlNet picture.';
 }
 
 const amountHint = si => ({

@@ -127,7 +127,7 @@ Cross-model style transfer example (Flux 2 Klein composition → Illustrious SDX
 Generate step LoRA / ControlNet fields:
 - `loras` — always-on LoRA list applied to every iteration: `[{ name, weight }]`.
 - `llmLoras` — `true` enables LLM tool calling; LLM may call `add_lora` / `request_pose` via the agent loop (`src/services/agent.js`, bounded 3 rounds). Each tool carries its own system-prompt guidance, so the prompt adapts to whichever tools the step's settings enable — local models won't call tools from schemas alone. Selected LoRAs are recorded on the iteration.
-- `controls` — ControlNets of the step: `[{ model, picture, when?, preprocessor?, image?, imageIsMap?, strength?, endPercent? }]`. `model` is a `cfg.controlNets` key; blank amounts come from that entry. `picture` is where the map comes from: `upload` (the reference assigned to its slot, else the first one without `uses`), `previous`, `start` (the img2img start image; tile needs this), `saved` (`image` on the control), `draft` or `off`. `planControls` (`src/lib/controlNets.js`) resolves them: a misfit, missing file or unsupported arch throws; no picture means skipped with a `warning`. `src/workflows/lib/controls.js` adds the nodes (fit → preprocessor → invert → apply; ids from 700) and previews each map, which the iteration records in `controlsUsed`.
+- `controls` — ControlNets of the step: `[{ model, picture, when?, preprocessor?, image?, imageIsMap?, fit?, strength?, endPercent? }]`. `model` is a `cfg.controlNets` key; blank amounts come from that entry. `picture` is where the map comes from: `upload` (the reference assigned to its slot, else the first one without `uses`), `previous`, `start` (the img2img start image; tile needs this), `saved` (`image` on the control), `draft` or `off`. `planControls` (`src/lib/controlNets.js`) resolves them: a misfit, missing file or unsupported arch throws; no picture means skipped with a `warning`. `src/workflows/lib/controls.js` adds the nodes (ids from 700). `fit`: `pad` keeps the whole picture and pads the finished map (pose, lines, ready-made maps), `crop` fills the image (depth, tile). Sizes are worked out in `src/services/pictureSize.js`: blank width/height follow the first ControlNet picture, an img2img upload is scaled to the step's pixel budget, the chain keeps its size. Never pad a picture before a preprocessor: the edge becomes a line. It also previews each map, which the iteration records in `controlsUsed`.
 - `picture: "draft"` (`when`: `"always"` or `"auto"` = LLM-triggered via `request_pose`) runs the pose pre-pass (`src/services/pose.js`): a draft is rendered with the step's own generation model **from a detection-friendly prompt** — the `request_pose` tool supplies a plain physical pose description (fallback: the raw user prompt) which is wrapped in a template adding plain background and photographic rendering with an anti-crop/anti-flat-style negative. Framing follows the description; the agent's guidance prefers head-to-toe stances since they extract most reliably. The styled image prompt is never used for the draft (style terms defeat the detector). DWPreprocessor extracts the skeleton in the same graph; it's re-uploaded as input for the main generation. **Failure is fatal**: when a pose is wanted but cannot be produced (missing nodes, or an all-black skeleton, checked via `src/lib/png.js`), the step errors out.
 - `adapter` — `{ model, weight? }`, a `cfg.adapters` key. Used with mode `adapter` on archs whose `ARCH_META` has `adapterFile`; without it, the first registry entry for the arch.
 - Per-arch support for LoRA / adapter / ControlNet is declared in `ARCH_META[arch].capabilities`
@@ -165,7 +165,7 @@ Skills live in `data/skills/<modelId>.json`, keyed by model ID; notes live on th
 {
   "id": "...", "prompt": "...",
   "workflowId": "portrait-4x", "workflowLabel": "Portrait → 4x",
-  // `filename` is padded to a square (adapters); `original` is the picture as uploaded (everything else).
+  // `filename` is a square copy (IPAdapter, Redux); `original` is the picture as uploaded (everything else).
   // `uses` says what it is for; without it a reference counts for every use. `weight`: adapter, `note`: LLM.
   "references": [{ "filename": "ref_sq.png", "subfolder": "", "type": "input",
                    "original": { "filename": "ref.png", "subfolder": "", "type": "input" },
@@ -471,7 +471,8 @@ src/
     comfyui.js        — ComfyUI HTTP + WebSocket client; preview frame handling
     loraRegistry.js   — cfg.loras CRUD; scan via /api/sessions/loras/scan (reads ComfyUI LoRA list + auto-detects arch via loraMeta.js)
     components.js     — ControlNet and adapter registries: get, scan, update
-    referenceUpload.js — uploads a reference as is plus a copy padded to a square
+    referenceUpload.js — uploads a reference upright, plus a square copy with blurred sides
+    pictureSize.js    — fits a generate step's size to its pictures: planSizes, scaleStartImage
     pose.js           — pose pre-pass: draft gen + DWPreprocessor extraction in one ComfyUI graph; returns skeleton image ref
     providers/
       openai.js       — OpenAI-compat LLM driver; supports AbortSignal via options.signal; tool_calls response handling

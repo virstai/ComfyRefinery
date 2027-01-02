@@ -11,7 +11,7 @@ const DENOISE = { label: 'Denoise', first: 0.6, later: 0.5, min: 0.01, max: 1 };
 // References meant for a use ('llm' | 'start' | 'adapter' | 'video'). One without
 // assignments (API clients, older sessions) counts for all of them.
 const refsFor = (refs = [], use) => refs.filter(r => !r.uses || r.uses[use]);
-// Uploads are padded to a square for the adapters; everything else wants the picture as it was.
+// Uploads come with a square copy for IPAdapter and Redux; everything else wants the picture as it was.
 const fullPicture = ref => ref?.original ?? ref;
 const ROLE = { 'init-image': 'start', adapter: 'adapter' };
 const forMode = (refs, mode) => (ROLE[mode] ? refsFor(refs, ROLE[mode]) : []);

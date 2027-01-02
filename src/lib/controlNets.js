@@ -129,6 +129,10 @@ const preprocessorOf = (control, entry) => control.preprocessor || entry.preproc
 function slotOf(control, entry) {
   return KINDS[entry.kind]?.slot ?? PREPROCESSOR_SLOT[preprocessorOf(control, entry)] ?? 'map';
 }
+// When the picture has another shape than the image: 'pad' keeps all of it and leaves the rest
+// empty, which suits maps drawn on an empty background; 'crop' fills the image.
+const defaultFit = slot => (['pose', 'lines', 'pose3d', 'regions'].includes(slot) ? 'pad' : 'crop');
+
 // A draft is a pose skeleton, so only weights that read one can use it.
 const readsPose = entry => entry.kind === 'pose' || entry.kind === 'mixed';
 
@@ -165,7 +169,7 @@ function planControls(stepDef, { cfg, modelConfig, meta, chained, references }) 
       plan.isMap = true;
       if (plan.when === 'auto' && cfg?.promptRefinement === false) plan.skipped = 'the LLM decides about this pose, but Prompt refinement is off in Settings';
     } else if (plan.source === 'previous') {
-      plan.image = chained ?? null;
+      plan.image = fullPicture(chained) ?? null;
       if (!plan.image) plan.skipped = 'there is no earlier step to take a picture from';
     } else if (plan.source === 'start') {
       plan.image = startImage(stepDef, meta, chained, references)?.image ?? null;
@@ -182,6 +186,7 @@ function planControls(stepDef, { cfg, modelConfig, meta, chained, references }) 
     }
     const preprocessor = plan.isMap ? 'none' : preprocessorOf(control, entry);
     plan.preprocessor = preprocessor === 'none' ? null : preprocessor;
+    plan.fit          = control.fit ?? defaultFit(slot);
     plan.invert       = !!entry.blackOnWhite && LINE_PREPROCESSORS.includes(plan.preprocessor);
     return plan;
   });

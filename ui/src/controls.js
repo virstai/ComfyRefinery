@@ -38,7 +38,7 @@ const KEEP_NUMBER = v => v !== '' && v != null;
 
 export const controlFromDef = c => ({
   model: c.model ?? '', picture: c.picture ?? 'upload', when: c.when ?? 'always', preprocessor: c.preprocessor ?? '',
-  image: c.image ?? null, imageIsMap: !!c.imageIsMap, strength: c.strength ?? '', endPercent: c.endPercent ?? '',
+  image: c.image ?? null, imageIsMap: !!c.imageIsMap, strength: c.strength ?? '', endPercent: c.endPercent ?? '', fit: c.fit ?? '',
 });
 
 export const controlToDef = c => ({
@@ -46,6 +46,7 @@ export const controlToDef = c => ({
   ...(c.picture === 'draft' && { when: c.when }),
   ...(c.preprocessor && { preprocessor: c.preprocessor }),
   ...(c.image && { image: c.image, imageIsMap: c.imageIsMap }),
+  ...(c.fit && { fit: c.fit }),
   ...(KEEP_NUMBER(c.strength)   && { strength:   Number(c.strength) }),
   ...(KEEP_NUMBER(c.endPercent) && { endPercent: Number(c.endPercent) }),
 });
@@ -55,3 +56,7 @@ const PREPROCESSOR_SLOT = { pose: 'pose', depth: 'depth', depth_anything: 'depth
 export const slotOf = (c, entry, kinds) => kinds[entry?.kind]?.slot ?? PREPROCESSOR_SLOT[c.preprocessor || entry?.preprocessor]
   ?? ((c.preprocessor || entry?.preprocessor || 'none') === 'none' ? 'map' : 'lines');
 export const isLineKind = (kind, preprocessor) => !['pose', 'depth', 'tile', 'pose3d', 'regions', 'inpaint'].includes(kind) && !PREPROCESSOR_SLOT[preprocessor];
+
+// What happens to a picture of another shape than the image; same as defaultFit in src/lib/controlNets.js.
+export const defaultFit = slot => (['pose', 'lines', 'pose3d', 'regions'].includes(slot) ? 'pad' : 'crop');
+export const FIT_LABELS = { pad: 'Keep the whole picture', crop: 'Fill the image, cut off the edges' };

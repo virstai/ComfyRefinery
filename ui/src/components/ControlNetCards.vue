@@ -46,10 +46,16 @@
           <input type="number" v-model.number="c.strength" min="0" max="2" step="0.05" :placeholder="entry(c)?.strength ?? 0.9">
         </label>
       </div>
-      <details class="control-more" :open="c.endPercent !== ''">
+      <details class="control-more" :open="c.endPercent !== '' || !!c.fit">
         <summary class="hint">More</summary>
         <label>End at (0–1) <span class="hint">1 follows the picture to the last step. Lower lets go earlier, for freer details</span>
           <input type="number" v-model.number="c.endPercent" min="0.1" max="1" step="0.05" :placeholder="entry(c)?.endPercent ?? 1">
+        </label>
+        <label v-if="c.model && c.picture !== 'draft'">If the picture has another shape
+          <select v-model="c.fit">
+            <option value="">{{ FIT_LABELS[defaultFit(slotOf(c))] }} (default)</option>
+            <option :value="otherFit(c)">{{ FIT_LABELS[otherFit(c)] }}</option>
+          </select>
         </label>
       </details>
 
@@ -71,7 +77,7 @@
 import { computed, ref } from 'vue';
 import { componentState } from '../stores/config.js';
 import { pictureUrl, uploadPictures, readyMadeLabel } from '../pictures.js';
-import { CONTROL_SOURCES, preprocessorLabel, fitsArch, sizeProblem, sameKindFor, readsPose, slotOf as slotFor, controlFromDef } from '../controls.js';
+import { CONTROL_SOURCES, preprocessorLabel, fitsArch, sizeProblem, sameKindFor, readsPose, slotOf as slotFor, defaultFit, FIT_LABELS, controlFromDef } from '../controls.js';
 
 const props = defineProps({
   controls:   { type: Array,   required: true }, // edited in place
@@ -118,6 +124,7 @@ function problem(c) {
 }
 
 const slotOf = c => slotFor(c, entry(c), componentState.kinds);
+const otherFit = c => (defaultFit(slotOf(c)) === 'pad' ? 'crop' : 'pad');
 const shared = c => props.controls.filter(o => o.model && o.picture === 'upload' && slotOf(o) === slotOf(c)).length > 1;
 
 function explain(c) {
@@ -140,6 +147,7 @@ function explain(c) {
 
 function onFile(c) {
   c.preprocessor = '';
+  c.fit = '';
   if (c.picture === 'draft' && !readsPose(entry(c))) c.picture = 'upload';
   if (entry(c)?.kind === 'tile' && props.startImage) c.picture = 'start';
 }
